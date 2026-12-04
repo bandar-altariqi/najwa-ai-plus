@@ -117,6 +117,8 @@ jobs:
               *.deb) cp "$f" out/Najwa-AI-Plus-Linux.deb ;;
             esac
           done
+          # The one-line Mac installer (no "trust this app" step): see the README.
+          cp scripts/install-mac.sh out/Najwa-AI-Plus-install-mac.sh
           ls -la out
       - name: Publish to the desktop-latest release
         env:

@@ -48,11 +48,19 @@ The agent runs in the **desktop app** (Windows, Mac, Linux). The **phone app** i
 | | Download | Notes |
 |---|---|---|
 | **Windows** 10/11 | [Najwa-AI-Plus-Windows-Setup.exe](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-Windows-Setup.exe) | If SmartScreen appears, choose **More info → Run anyway**. |
-| **Mac** (M1 and newer) | [Najwa-AI-Plus-macOS-AppleSilicon.dmg](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-macOS-AppleSilicon.dmg) | Drag Najwa AI Plus to Applications. The first time, right-click it and choose **Open**. |
+| **Mac** (M1 and newer) | [Najwa-AI-Plus-macOS-AppleSilicon.dmg](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-macOS-AppleSilicon.dmg) | Drag Najwa AI Plus to Applications. The first time, right-click it and choose **Open**. Or install it from Terminal without that step (below). |
 | **Mac** (Intel) | [Najwa-AI-Plus-macOS-Intel.dmg](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-macOS-Intel.dmg) | Same as above. |
 | **Linux** | [AppImage](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-Linux.AppImage) · [.deb](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-Linux.deb) | |
 | **Android** | [Najwa-AI-Plus-android.apk](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/android-latest/Najwa-AI-Plus-android.apk) | Open it on your phone and allow installing from your browser. |
 | **iPhone** | [Najwa-AI-Plus-iOS-unsigned.ipa](https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/ios-latest/Najwa-AI-Plus-iOS-unsigned.ipa) | Not on the App Store. Sign it for your iPhone with Sideloadly, AltStore or a signing service and your Apple ID. |
+
+**Mac, without the "trust this app" step:** paste this in Terminal. It downloads the newest Najwa AI Plus for your Mac, checks it against the release, puts it in Applications and opens it. Run it again any time to update.
+
+```sh
+curl -fsSL https://github.com/bandar-altariqi/najwa-ai-plus/releases/download/desktop-latest/Najwa-AI-Plus-install-mac.sh | bash
+```
+
+After that, Najwa AI Plus updates itself (Settings → About), also without asking.
 
 These are the newest builds, and Plus is new: expect rough edges. Every app installs beside Najwa AI and keeps its own chats. Looking for the regular app? It's at **[Najwa AI](https://github.com/bandar9994/najwa-ai)**.
 

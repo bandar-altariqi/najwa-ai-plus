@@ -1021,6 +1021,10 @@ function registerIpc() {
 }
 
 app.whenReady().then(async () => {
+  // macOS: no "downloaded from the internet" mark on the app from here on
+  // (src/desktop-updater.js clearQuarantine), so it opens without asking and
+  // updates in place.
+  if (app.isPackaged) desktopUpdater.clearQuarantine();
   storage = await Storage.open(nodeFsBackend(dataDir), { secrets: secrets() });
   // net.fetch uses the system proxy settings, which matters on work networks.
   sync = new Sync({

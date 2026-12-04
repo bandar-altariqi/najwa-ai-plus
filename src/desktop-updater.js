@@ -146,4 +146,19 @@ async function install(filePath, { platform = process.platform, env = process.en
   return { opened: true };
 }
 
-module.exports = { download, install, installKind, macScript, macAppOf };
+/**
+ * macOS: takes the "downloaded from the internet" mark off this app, as the
+ * updater does after an update. A browser marks what it downloads, and a
+ * marked app asks the user to trust it and runs from a read-only copy macOS
+ * makes (App Translocation), where an update can't replace it. Cleared once,
+ * the app opens like any other and updates itself in place.
+ */
+function clearQuarantine({ platform = process.platform, execPath = process.execPath, execFileImpl = require('child_process').execFile } = {}) {
+  if (platform !== 'darwin') return false;
+  const target = macAppOf(execPath);
+  if (!target.endsWith('.app') || /^\/Volumes\//.test(target)) return false;
+  execFileImpl('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', target], () => {});
+  return true;
+}
+
+module.exports = { download, install, installKind, macScript, macAppOf, clearQuarantine };
