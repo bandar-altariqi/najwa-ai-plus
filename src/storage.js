@@ -54,7 +54,8 @@ const DEFAULT_SETTINGS = {
     // its own memory, so Najwa AI's isn't sent unless shareMemory is on.
     hermes: { enabled: false, baseUrl: 'http://127.0.0.1:8642/v1', apiKey: '', shareMemory: false },
     anthropic: { enabled: true, apiKey: '' },
-    openai: { enabled: true, baseUrl: 'https://api.openai.com/v1', apiKey: '' }
+    openai: { enabled: true, baseUrl: 'https://api.openai.com/v1', apiKey: '' },
+    deepseek: { enabled: true, baseUrl: 'https://api.deepseek.com', apiKey: '' }
   },
   assistants: [
     {
@@ -94,10 +95,13 @@ function newId() {
   return globalThis.crypto.randomUUID();
 }
 
+// A message's text without a reasoning model's <think> block: what the chat
+// shows (the reasoning stays hidden in previews and search too).
+const withoutThinking = (text) => String(text || '').replace(/^\s*<think>[\s\S]*?(<\/think>|$)/, '');
+
 // Short one-line preview, without a reasoning model's <think> block.
 function previewText(text) {
-  return String(text)
-    .replace(/^\s*<think>[\s\S]*?(<\/think>|$)/, '')
+  return withoutThinking(text)
     .replace(/[*_`#>]+/g, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -140,7 +144,7 @@ function terms(text) {
 
 // A short excerpt of `text` around the first word that matched.
 function excerpt(text, hits, max) {
-  const clean = String(text).replace(/^\s*<think>[\s\S]*?(<\/think>|$)/, '').replace(/\s+/g, ' ').trim();
+  const clean = withoutThinking(text).replace(/\s+/g, ' ').trim();
   if (clean.length <= max) return clean;
   const lower = clean.toLowerCase();
   let at = -1;
@@ -150,6 +154,33 @@ function excerpt(text, hits, max) {
   }
   const start = Math.max(0, Math.min(at - Math.floor(max / 3), clean.length - max));
   return `${start > 0 ? '…' : ''}${clean.slice(start, start + max).trim()}${start + max < clean.length ? '…' : ''}`;
+}
+
+// DeepSeek used to be set up in the OpenAI slot (its address with a DeepSeek
+// key). It has its own provider now: move it there, with its key and prices,
+// put OpenAI back as it was, and point the settings' model choices at it.
+// (Chats that used it are followed by the window: renderer/app.js upgradeRef.)
+const isDeepseekUrl = (u) => {
+  try {
+    return /(^|\.)deepseek\.com$/i.test(new URL(String(u)).hostname);
+  } catch {
+    return false;
+  }
+};
+function moveDeepseek(settings, defaults) {
+  const p = settings.providers || {};
+  if (!p.openai || !isDeepseekUrl(p.openai.baseUrl) || (p.deepseek && p.deepseek.apiKey)) return settings;
+  const { enabled, baseUrl, apiKey, price } = p.openai;
+  p.deepseek = { ...structuredClone(defaults.providers.deepseek), enabled: enabled !== false, baseUrl, apiKey: apiKey || '', ...(price ? { price } : {}) };
+  p.openai = structuredClone(defaults.providers.openai);
+  const fix = (m) => (m && m.provider === 'openai' ? { ...m, provider: 'deepseek' } : m);
+  settings.defaultModel = fix(settings.defaultModel);
+  for (const a of settings.assistants || []) if (a.model) a.model = fix(a.model);
+  if (settings.agent) {
+    settings.agent.helperModel = fix(settings.agent.helperModel);
+    settings.agent.reviewer = fix(settings.agent.reviewer);
+  }
+  return settings;
 }
 
 function isPlainObject(v) {
@@ -502,9 +533,10 @@ class Storage {
         continue;
       }
       const chat = await this.getChat(meta.id);
-      const msg = chat && chat.messages.find((m) => String(m.content || '').toLowerCase().includes(q));
+      // Only what the chat shows: not a reasoning model's hidden <think> block.
+      const msg = chat && chat.messages.find((m) => withoutThinking(m.content).toLowerCase().includes(q));
       if (msg) {
-        const text = String(msg.content);
+        const text = withoutThinking(msg.content).replace(/\s+/g, ' ').trim();
         const at = text.toLowerCase().indexOf(q);
         const start = Math.max(0, at - 40);
         hits.push({ ...meta, preview: (start > 0 ? '…' : '') + text.slice(start, start + 140) });
@@ -557,7 +589,7 @@ class Storage {
     for (const c of settings.connectors || []) {
       if (c.token) c.token = this.decrypt(c.token);
     }
-    return settings;
+    return moveDeepseek(settings, this.defaults);
   }
 
   async saveSettings(settings) {
@@ -639,4 +671,4 @@ class Storage {
   }
 }
 
-module.exports = { Storage, DEFAULT_SETTINGS, SHARED_SETTINGS, mergeDefaults, previewText };
+module.exports = { moveDeepseek, Storage, DEFAULT_SETTINGS, SHARED_SETTINGS, mergeDefaults, previewText };

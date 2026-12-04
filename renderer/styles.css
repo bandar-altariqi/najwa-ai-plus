@@ -962,6 +962,12 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
 .about-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
 .about-icon { width: 64px; height: 64px; border-radius: 14px; }
 .about-name { font-size: 22px; font-weight: 700; }
+.test-row { margin-top: 8px; align-items: center; }
+.test-result:empty { display: none; }
+.price-warn { color: var(--danger, #b3261e); margin-top: 6px; }
+#refreshModelsBtn.busy { animation: refresh-spin 0.9s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #refreshModelsBtn.busy { animation: none; opacity: 0.5; } }
 .update-auto { margin-top: 10px; }
 .update-notes { margin: 4px 0 12px; padding-inline-start: 20px; max-height: 40vh; overflow-y: auto; }
 .update-notes li { margin: 2px 0; }

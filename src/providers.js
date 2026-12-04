@@ -222,7 +222,9 @@ const ollama = {
 
 // ---- OpenAI and OpenAI-compatible servers (LM Studio, llama.cpp, vLLM…) ----
 
-function openaiLike({ sendSampling }) {
+// doFetch: the phone passes its own network code for servers that don't let
+// a web view in (CORS).
+function openaiLike({ sendSampling, doFetch = (...args) => fetch(...args) }) {
   const headers = (cfg) => {
     const h = { 'Content-Type': 'application/json' };
     if (cfg.apiKey) h.Authorization = `Bearer ${cfg.apiKey}`;
@@ -230,7 +232,7 @@ function openaiLike({ sendSampling }) {
   };
   return {
     async listModels(cfg) {
-      const res = await fetch(`${trimSlash(cfg.baseUrl)}/models`, { headers: headers(cfg) });
+      const res = await doFetch(`${trimSlash(cfg.baseUrl)}/models`, { headers: headers(cfg) });
       if (!res.ok) throw await httpError(res);
       const data = await res.json();
       return (data.data || []).map((m) => m.id).sort();
@@ -248,7 +250,7 @@ function openaiLike({ sendSampling }) {
       } else if (req.maxTokens > 0) {
         body.max_completion_tokens = req.maxTokens;
       }
-      const res = await fetch(`${trimSlash(cfg.baseUrl)}/chat/completions`, {
+      const res = await doFetch(`${trimSlash(cfg.baseUrl)}/chat/completions`, {
         method: 'POST',
         headers: headers(cfg),
         body: JSON.stringify(body),
@@ -887,7 +889,9 @@ const PROVIDERS = {
   openaiCompatible: { label: 'LM Studio / OpenAI-compatible (local)', impl: openaiLike({ sendSampling: true }) },
   hermes: { label: 'Hermes Agent', impl: hermesProvider() },
   anthropic: { label: 'Anthropic Claude', impl: anthropic },
-  openai: { label: 'OpenAI', impl: openaiLike({ sendSampling: false }) }
+  openai: { label: 'OpenAI', impl: openaiLike({ sendSampling: false }) },
+  // DeepSeek's API speaks OpenAI's (https://api.deepseek.com).
+  deepseek: { label: 'DeepSeek', impl: openaiLike({ sendSampling: false }) }
 };
 
 // Anthropic requires strictly alternating user/assistant turns that start with
@@ -913,7 +917,7 @@ function normalizeMessages(messages) {
 }
 
 module.exports = {
-  PROVIDERS, hermesProvider, normalizeMessages, ANTHROPIC_DEFAULT_MODELS, readLines, readSse,
+  PROVIDERS, hermesProvider, openaiLike, normalizeMessages, ANTHROPIC_DEFAULT_MODELS, readLines, readSse,
   // For tool use (src/tool-chat.js).
   trimSlash, httpError, withSystem, textOnly, picturesOf, ollamaMessages, openaiMessages, anthropicMessages, capabilitiesOf, replyWriter
 };

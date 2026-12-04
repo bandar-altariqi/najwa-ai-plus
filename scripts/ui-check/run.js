@@ -133,6 +133,42 @@ const srv = http.createServer((req, res) => {
   const en = await page.evaluate(() => { const w = renderMarkdown('Flights from **الرياض** to New York, with a short note in Arabic: مرحبا.\n\n- one\n- two'); return [w.getAttribute('dir'), w.querySelector('p').getAttribute('dir'), w.querySelector('ul').getAttribute('dir')].join(','); });
   out(`an English reply with an Arabic word stays left to right (${en})`, en === 'ltr,ltr,ltr');
 
+  // --- the model is told which model it is
+  const who = await page.evaluate(() => buildSystemPrompt({ assistantId: S.settings.assistants[0].id, messages: [] }, [], { provider: 'deepseek', model: 'deepseek-flash' }));
+  out('the system prompt names the model answering, and its maker', /"deepseek-flash", from DeepSeek/.test(who) && /don't claim to be another model/.test(who));
+
+  // --- ⋯: Undo and Replay only in a chat with a project folder
+  await page.evaluate(() => { S.current = { id: 'plain', title: 't', pinned: false, messages: [] }; });
+  await page.click('#chatMenuBtn'); await page.waitForTimeout(150);
+  const plainMenu = await page.evaluate(() => ['agent-undo', 'agent-replay'].map((a) => document.querySelector(`#chatMenu [data-action="${a}"]`).hidden));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  await page.evaluate(() => { S.current = { id: 'proj', title: 't', pinned: false, messages: [], project: { computerId: 'x', path: '/p' } }; });
+  await page.click('#chatMenuBtn'); await page.waitForTimeout(150);
+  const projMenu = await page.evaluate(() => ['agent-undo', 'agent-replay'].map((a) => document.querySelector(`#chatMenu [data-action="${a}"]`).hidden));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  out(`⋯ shows Undo and Replay only with a project folder (${JSON.stringify({ plainMenu, projMenu })})`, plainMenu.every(Boolean) && projMenu.every((x) => !x));
+  await page.evaluate(() => { S.current = null; });
+
+  // --- Settings → Models: swapped prices are pointed out; Test's result is by its button
+  await page.evaluate(() => {
+    S.settings.providers.deepseek = { enabled: true, baseUrl: 'https://api.deepseek.com', apiKey: 'k', price: { input: 0.003, cached: 0.15 } };
+    openSettings('providers');
+  });
+  await page.waitForTimeout(300);
+  const warn = await page.evaluate(() => [...document.querySelectorAll('.price-warn')].filter((w) => !w.hidden).map((w) => w.textContent));
+  out(`a cached-input price above the input price is pointed out (${warn.length})`, warn.length === 1 && /check these two aren't swapped/.test(warn[0]));
+  await page.evaluate(() => {
+    const card = [...document.querySelectorAll('.provider-card')].find((c) => c.querySelector('h4').textContent.startsWith('LM Studio'));
+    card.querySelector('.test-row .btn').click();
+  });
+  await page.waitForTimeout(1500);
+  const testShown = await page.evaluate(() => {
+    const card = [...document.querySelectorAll('.provider-card')].find((c) => c.querySelector('h4').textContent.startsWith('LM Studio'));
+    return card.querySelector('.test-result').textContent;
+  });
+  out(`Test connection's result shows next to the button (${JSON.stringify(testShown.slice(0, 60))})`, testShown.length > 0 && testShown !== 'Testing…');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+
   // --- phone: windows are sheets from the bottom
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.getElementById('input').value = ''; });

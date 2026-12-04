@@ -19,7 +19,7 @@ const {
 } = require('./providers');
 
 // Which providers can use tools, and how their API takes them.
-const TOOL_KINDS = { anthropic: 'anthropic', openai: 'openai', openaiCompatible: 'openaiCompatible', ollama: 'ollama' };
+const TOOL_KINDS = { anthropic: 'anthropic', openai: 'openai', deepseek: 'openai', openaiCompatible: 'openaiCompatible', ollama: 'ollama' };
 const MAX_STEPS = 25;
 
 class ToolsUnsupported extends Error {}
@@ -109,7 +109,8 @@ const openaiKind = (compatible) => ({
     }
     const headers = { 'Content-Type': 'application/json' };
     if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-    const res = await fetch(`${trimSlash(cfg.baseUrl)}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal });
+    // (cfg.fetch: the phone's own network code, for servers that don't let a web view in.)
+    const res = await (cfg.fetch || fetch)(`${trimSlash(cfg.baseUrl)}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal });
     if (!res.ok) throw await toolsError(res);
     let text = '';
     let reasoning = '';

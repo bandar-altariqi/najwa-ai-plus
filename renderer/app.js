@@ -605,6 +605,17 @@ function errorText(err) {
   return String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 
+// Cloud providers that need the user's API key.
+const NEEDS_KEY = new Set(['anthropic', 'openai', 'deepseek']);
+
+// Chats from when DeepSeek was set up in the OpenAI slot (src/storage.js
+// moveDeepseek) go on with the DeepSeek provider.
+function upgradeRef(m) {
+  if (!m || m.provider !== 'openai' || !/^deepseek/i.test(m.model || '')) return m;
+  const d = S.settings.providers.deepseek;
+  return d && d.apiKey ? { ...m, provider: 'deepseek' } : m;
+}
+
 // Providers this platform supports, in display order.
 function providerIds() {
   return Object.keys(S.info.providers).filter((id) => S.settings.providers[id]);
@@ -615,7 +626,7 @@ async function loadModels() {
   const ids = providerIds().filter((id) => {
     const p = providers[id];
     if (!p.enabled) return false;
-    if ((id === 'anthropic' || id === 'openai') && !p.apiKey) return false;
+    if (NEEDS_KEY.has(id) && !p.apiKey) return false;
     return true;
   });
   const models = {};
@@ -675,7 +686,7 @@ function modelAvailable(m) {
   if (!S.info.providers[m.provider]) return false;
   const cfg = S.settings.providers[m.provider];
   if (!cfg || cfg.enabled === false) return false;
-  if ((m.provider === 'anthropic' || m.provider === 'openai') && !cfg.apiKey) return false;
+  if (NEEDS_KEY.has(m.provider) && !cfg.apiKey) return false;
   if (S.modelErrors[m.provider]) return false;
   const list = S.models[m.provider];
   // Once a local provider's list has loaded, only what's in it (an empty list
@@ -702,8 +713,9 @@ function viaComputer(m) {
 // at the top still wins (it becomes the chat's model).
 function chatModel(chat) {
   const assistant = getAssistant(chat.assistantId);
-  const last = chat.model && !modelAvailable(chat.model) ? viaComputer(chat.model) : null;
-  return [last, (chat.models || {})[S.state.deviceId], chat.model, assistant.model, S.settings.defaultModel].find(modelAvailable) || null;
+  const latest = upgradeRef(chat.model);
+  const last = latest && !modelAvailable(latest) ? viaComputer(latest) : null;
+  return [last, upgradeRef((chat.models || {})[S.state.deviceId]), latest, upgradeRef(assistant.model), upgradeRef(S.settings.defaultModel)].find(modelAvailable) || null;
 }
 
 function useModel(chat, model) {
@@ -714,7 +726,8 @@ function useModel(chat, model) {
 // Explains why a chat isn't using the model it used last time.
 function modelNote(chat, model) {
   if (!chat) return '';
-  const mine = (chat.models || {})[S.state.deviceId];
+  const mine = upgradeRef((chat.models || {})[S.state.deviceId]);
+  chat = { ...chat, model: upgradeRef(chat.model) };
   if (!model) {
     const wanted = mine || chat.model;
     if (!wanted) return '';
@@ -2797,11 +2810,32 @@ async function recallFor(chat, model) {
   return found;
 }
 
+// Which model is answering, so it doesn't guess (asked "which model are
+// you?", models often name another one, or another company).
+const MAKERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek' };
+function modelIdentity(model) {
+  if (!model || !model.model || isAgent(model)) return '';
+  const where = S.info && S.info.mobile ? 'phone' : 'computer';
+  let name = displayModel(model.model);
+  let how;
+  if (MAKERS[model.provider]) how = `from ${MAKERS[model.provider]}`;
+  else if (model.provider === 'computer') {
+    // "qwen3 (Desk)" or "deepseek-flash (Desk, DeepSeek)" (src/remote.js modelName).
+    const m = /^(.*) \(([^,()]+)(?:, ([^()]+))?\)$/.exec(name);
+    if (m) name = m[1];
+    how = m ? `used through the user's computer "${m[2]}"${m[3] ? ` (${m[3]})` : ''}` : 'used through the user\'s computer';
+  } else if (model.provider === 'onDevice') how = `running offline on the user's ${where}`;
+  else how = `running on the user's own server through ${providerLabel(model.provider)}`;
+  return `The AI model answering in this chat is "${name}", ${how}, used through ${appName()}. If asked which model you are or who made you, say that: don't claim to be another model or from another company.`;
+}
+
 function buildSystemPrompt(chat, recalled = [], model = null) {
   const parts = [];
   const assistant = getAssistant(chat.assistantId);
   if (assistant.systemPrompt) parts.push(assistant.systemPrompt.trim());
   if (chat.systemPrompt) parts.push(chat.systemPrompt.trim());
+  const identity = modelIdentity(model);
+  if (identity) parts.push(identity);
   if (S.settings.memoryEnabled && S.settings.memory.trim() && shareMemoryWith(model)) {
     parts.push(`Things to remember about the user (from previous sessions):\n${S.settings.memory.trim()}`);
   }
@@ -4012,8 +4046,19 @@ function openSettings(tab = 'general') {
           });
           return input;
         };
+        // Cached input is cheaper than input everywhere: the other way round,
+        // the two were most likely swapped.
+        const warn = h('div', { class: 'help price-warn', role: 'status' });
+        const checkPrices = () => {
+          const pr = p.price || {};
+          warn.textContent = pr.cached != null && pr.input != null && pr.cached > pr.input
+            ? `Cached input ($${pr.cached}) costs more than input ($${pr.input}) here. It's normally much cheaper: check these two aren't swapped.`
+            : '';
+          warn.hidden = !warn.textContent;
+        };
+        checkPrices();
         return field('Price per million tokens, in dollars (optional)',
-          h('div', { class: 'price-row' }, box('input', 'Input'), box('output', 'Output'), box('cached', 'Cached input')),
+          h('div', {}, h('div', { class: 'price-row', oninput: checkPrices }, box('input', 'Input'), box('output', 'Output'), box('cached', 'Cached input')), warn),
           'From your provider\'s pricing page, to see what each agent task costs. Cached input is optional (it\'s counted at the input price without it). Leave empty to see tokens only.');
       };
       const help = S.info.mobile ? {
@@ -4029,7 +4074,8 @@ function openSettings(tab = 'general') {
       Object.assign(help, {
         computer: 'Chat with the models on your computer (Ollama, LM Studio, and Claude or OpenAI with the computer\'s API keys) while the computer does the work. In Najwa AI on the computer, turn on "Let my phone use this computer\'s models" in Settings → Models & providers. Both need sync set up with the same passphrase; that\'s how they find each other and keep the connection private. Works on the same Wi-Fi, or anywhere when both are on Tailscale.',
         anthropic: 'Claude models. Create an API key at console.anthropic.com.',
-        openai: 'OpenAI models. Create an API key at platform.openai.com.'
+        openai: 'OpenAI models. Create an API key at platform.openai.com.',
+        deepseek: 'DeepSeek models. Create an API key at platform.deepseek.com.'
       });
       for (const id of providerIds()) {
         const p = s.providers[id];
@@ -4041,20 +4087,29 @@ function openSettings(tab = 'general') {
         const models = S.models[id];
         if (models) { status.textContent = `${models.length} models`; status.className = 'status ok'; }
         else if (S.modelErrors[id]) { status.textContent = 'not connected'; status.className = 'status bad'; }
+        // The result shows in the card's heading and next to the button (the
+        // heading is often scrolled out of view by then).
+        const result = h('span', { class: 'status test-result', role: 'status' });
+        const show = (text, cls) => {
+          status.textContent = text;
+          status.className = `status${cls ? ` ${cls}` : ''}`;
+          result.textContent = text;
+          result.className = `status test-result${cls ? ` ${cls}` : ''}`;
+        };
         const test = h('button', {
           class: 'btn',
           text: 'Test connection',
           onclick: async () => {
-            status.textContent = 'Testing…';
-            status.className = 'status';
+            show('Testing…', '');
+            test.disabled = true;
             await api.settings.save(S.settings);
             try {
               const list = await api.ai.models(id);
-              status.textContent = `Connected · ${list.length} models`;
-              status.className = 'status ok';
+              show(`Connected · ${list.length} models`, 'ok');
             } catch (err) {
-              status.textContent = errorText(err);
-              status.className = 'status bad';
+              show(errorText(err), 'bad');
+            } finally {
+              test.disabled = false;
             }
             loadModels();
           }
@@ -4071,12 +4126,12 @@ function openSettings(tab = 'general') {
             bind(h('input', { type: 'checkbox', checked: p.think !== false }), p, 'think'),
             'Let thinking models think first (better answers; turn off for faster replies)') : null,
           'apiKey' in p ? field('API key', bind(h('input', { class: 'input', type: 'password', value: p.apiKey, placeholder: id === 'openaiCompatible' ? 'Optional' : 'Paste your key' }), p, 'apiKey', (v) => v.trim())) : null,
-          ['anthropic', 'openai', 'openaiCompatible'].includes(id) ? priceFields(p) : null,
+          ['anthropic', 'openai', 'deepseek', 'openaiCompatible'].includes(id) ? priceFields(p) : null,
           id === 'hermes' ? h('label', { class: 'check' },
             bind(h('input', { type: 'checkbox', checked: !!p.shareMemory }), p, 'shareMemory'),
             'Also give Hermes my Najwa AI memory and earlier chats (Hermes has its own memory, so this is off by default)') : null,
           h('div', { class: 'help', text: help[id] || '' }),
-          h('div', { style: 'margin-top:8px' }, test)));
+          h('div', { class: 'field-row test-row' }, test, result)));
       }
       if (api.remote) cards.push(shareWithPhoneCard(s, check, onCleanup));
       cards.push(h('p', {
@@ -4706,7 +4761,23 @@ function bindEvents() {
     else api.sync.now();
   });
   $('#toggleSidebarBtn').addEventListener('click', toggleSidebar);
-  $('#refreshModelsBtn').addEventListener('click', async () => { await loadModels(); toast('Model list refreshed'); });
+  // ⟳: turns while the lists load, then says what it found.
+  $('#refreshModelsBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.classList.contains('busy')) return;
+    btn.classList.add('busy');
+    btn.setAttribute('aria-busy', 'true');
+    toast('Refreshing the model list…', 15000);
+    try {
+      await loadModels();
+    } finally {
+      btn.classList.remove('busy');
+      btn.removeAttribute('aria-busy');
+    }
+    const n = allModels().length;
+    const failed = Object.keys(S.modelErrors);
+    toast(`Model list refreshed · ${n} model${n === 1 ? '' : 's'}${failed.length ? ` · not reachable: ${failed.map(providerLabel).join(', ')}` : ''}`, failed.length ? 5000 : 2600);
+  });
   el.title.addEventListener('click', renameChat);
   el.modelSelect.addEventListener('change', onModelChange);
   el.assistantSelect.addEventListener('change', onAssistantChange);
@@ -4784,6 +4855,9 @@ function bindEvents() {
       return;
     }
     el.chatMenu.querySelector('[data-action="pin"]').textContent = S.current.pinned ? 'Unpin' : 'Pin to top';
+    // Undo and Replay are about the agent's work in a project folder.
+    const agentChat = !!projectOf(S.current);
+    for (const a of ['agent-undo', 'agent-replay']) el.chatMenu.querySelector(`[data-action="${a}"]`).hidden = !agentChat;
     if (!chatMenu.popover) el.chatMenu.hidden = !el.chatMenu.hidden;
     // With popover, the browser opens and closes it (popovertarget).
   });

@@ -76,6 +76,21 @@ test('search finds text inside messages', async () => {
   assert.strictEqual((await storage.searchChats('recipes')).length, 1);
 });
 
+test('search leaves out a reasoning model\'s hidden <think> block', async () => {
+  const { storage } = await tmpStorage();
+  const chat = await storage.createChat({ title: 'Maths' });
+  chat.messages.push({ role: 'user', content: 'What is 17 times 23?' });
+  chat.messages.push({ role: 'assistant', content: '<think>Simple: 391. Secretword appears only here.</think>\n\n17 × 23 = 391.' });
+  await storage.saveChat(chat);
+  // Words only in the reasoning aren't found…
+  assert.strictEqual((await storage.searchChats('secretword')).length, 0);
+  // …and a word that's in both is shown from the answer, without the tag.
+  const hits = await storage.searchChats('391');
+  assert.strictEqual(hits.length, 1);
+  assert.doesNotMatch(hits[0].preview, /think|Simple/);
+  assert.match(hits[0].preview, /17 × 23 = 391/);
+});
+
 test('delete removes chat file and index entry', async () => {
   const { dir, storage } = await tmpStorage();
   const chat = await storage.createChat();

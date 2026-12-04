@@ -286,7 +286,7 @@ async function computerId() {
 async function enabledProviders(settings) {
   return Object.keys(PROVIDERS).filter((id) => {
     const p = settings.providers[id];
-    return p && p.enabled !== false && ((id !== 'anthropic' && id !== 'openai') || p.apiKey);
+    return p && p.enabled !== false && (!['anthropic', 'openai', 'deepseek'].includes(id) || p.apiKey);
   });
 }
 
