@@ -107,6 +107,30 @@ test('version.json: each file\'s SHA-256 and size, and what\'s new since the las
   assert.throws(() => run('--version', 'latest', '--dir', dir));
 });
 
+test('what\'s new leaves out a change undone in the same release', () => {
+  const repo = tmp();
+  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'Last release');
+  const prevSha = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+  git('add', 'a.txt');
+  git('commit', '-q', '-m', 'Add a feature that goes away');
+  const a = git('rev-parse', 'HEAD');
+  git('commit', '-q', '--allow-empty', '-m', 'Add another one that goes away');
+  const b = git('rev-parse', '--short', 'HEAD');
+  git('commit', '-q', '--allow-empty', '-m', 'Fix the search');
+  git('revert', '--no-edit', a);                                          // "This reverts commit <sha>."
+  git('commit', '-q', '--allow-empty', '-m', 'Remove the other one', '-m', `Reverts ${b}.`);
+  git('commit', '-q', '--allow-empty', '-m', 'Undo something older', '-m', 'Reverts 0123abc.');   // not in this release: stays
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'f.bin'), 'x');
+  const prev = path.join(tmp(), 'prev.json');
+  fs.writeFileSync(prev, JSON.stringify({ version: '1.0.1', sha: prevSha }));
+  execFileSync('node', [path.join(ROOT, 'scripts', 'release-manifest.js'), '--version', '1.0.2', '--dir', dir, '--prev', prev], { cwd: repo, stdio: 'pipe' });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'version.json'), 'utf8')).notes, ['Undo something older', 'Fix the search']);
+});
+
 // Sent in pieces, like a real download.
 const fakeFetch = (buf) => async () => new Response(new ReadableStream({
   start(c) {
