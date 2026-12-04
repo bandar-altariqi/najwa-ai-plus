@@ -12,6 +12,7 @@ its own license, and the Najwa AI License does not change or limit it.
 | [Capacitor](https://capacitorjs.com) (core, Android, iOS, App, Filesystem, Share) | Mobile app | MIT | © 2017-present Drifty Co. |
 | [marked](https://github.com/markedjs/marked) | Formatting replies | MIT | © 2018+ MarkedJS, © 2011-2018 Christopher Jeffrey |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Keeping formatted replies safe | Apache-2.0 or MPL-2.0 | © Cure53 and other contributors |
+| [PDF.js](https://github.com/mozilla/pdf.js) (`pdfjs-dist`) | Reading the text of attached PDFs | Apache-2.0 | © 2012 Mozilla Foundation and PDF.js contributors |
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) | Connecting to Claude | Apache-2.0 | © 2023 Anthropic, PBC |
 | [OpenCL Headers](https://github.com/KhronosGroup/OpenCL-Headers) | Building GPU support (Android) | Apache-2.0 | © 2008-2020 The Khronos Group Inc. |
 | [Google Play services Auth](https://developers.google.com/android/guides/overview) (`play-services-auth`) | Google sign-in for Drive sync (Android) | [Android Software Development Kit License](https://developer.android.com/studio/terms) | © Google LLC |
@@ -23,6 +24,12 @@ its own license, and the Najwa AI License does not change or limit it.
 The full license texts come with each component. In the source tree they are in
 `node_modules/<package>/LICENSE`. The Android build downloads llama.cpp and the
 OpenCL headers together with their `LICENSE` files.
+
+PDF.js is bundled into one file, `vendor/pdf-text.js` (built by
+`scripts/build-pdf-text.mjs` from `pdfjs-dist`), which keeps its license notices;
+its full license is the Apache License 2.0 at
+https://www.apache.org/licenses/LICENSE-2.0 and in the source tree as
+`node_modules/pdfjs-dist/LICENSE`. It is used unmodified.
 
 The Readex Pro font is bundled as the WOFF2 file Google Fonts serves for its
 Arabic part, otherwise unmodified. It is licensed under the

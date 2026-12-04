@@ -9,6 +9,7 @@
 //   node scripts/build-web.mjs
 
 import { build } from 'esbuild';
+import { buildPdfText } from './build-pdf-text.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +66,9 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
   logLevel: 'warning'
 });
+
+// The PDF reader (pdf.js), loaded only when a PDF is attached.
+await buildPdfText(path.join(out, 'vendor', 'pdf-text.js'));
 
 // Same page as desktop, with mobile paths, the mobile bridge and a CSP that
 // allows WebAssembly (on-device models) and connections to any model server.

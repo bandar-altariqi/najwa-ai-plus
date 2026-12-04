@@ -2124,7 +2124,7 @@ function flushAllQueued() {
 // pictures in messages (for models that can see; on the phone, a model with
 // its vision file). They're kept in the chat as JPEG data URLs.
 
-const MAX_PICTURES = 4;     // per message
+const MAX_PICTURES = 10;    // per message
 const PICTURE_SIDE = 1024;  // longest side after scaling down, in pixels
 let pictures = [];          // picked for the next message
 let attached = [];          // text and code files picked for it (see attach-files.js)
@@ -2150,7 +2150,7 @@ async function readPicture(file) {
 }
 
 // Pictures and files the person picked (or dropped): pictures as pictures,
-// anything else read as a text or code file.
+// a PDF as its text, anything else read as a text or code file.
 async function addPictures(files) {
   for (const file of [...files]) {
     if (file.type.startsWith('image/') && !/svg/.test(file.type)) {
@@ -2169,7 +2169,9 @@ async function addPictures(files) {
       toast(`Up to ${AttachFiles.MAX_FILES} files per message.`);
       continue;
     }
-    const r = await AttachFiles.readTextFile(file).catch(() => ({ error: `Couldn't read ${file.name || 'that file'}.` }));
+    if (AttachFiles.isPdf(file)) toast(`Reading ${file.name}…`, 15000);
+    const r = await AttachFiles.readFile(file).catch(() => ({ error: `Couldn't read ${file.name || 'that file'}.` }));
+    if (AttachFiles.isPdf(file) && !r.error) hideToast();
     if (r.error) {
       toast(r.error, 6000);
       continue;

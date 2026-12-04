@@ -61,6 +61,8 @@ jobs:
       # Whisper, for talking to Najwa AI on the computer (see scripts/build-whisper.js).
       - name: Build speech recognition (Whisper)
         run: node scripts/build-whisper.js
+      # The PDF reader (pdf.js), in the app as renderer/vendor/pdf-text.js.
+      - run: node scripts/build-pdf-text.mjs
       - run: npx electron-builder --publish never
       - name: Check speech recognition is in the app
         shell: bash

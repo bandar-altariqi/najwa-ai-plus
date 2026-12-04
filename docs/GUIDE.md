@@ -192,7 +192,7 @@ Tokens stay on the device (encrypted on computers) and aren't synced. When your 
 
 ### Pictures and files
 
-Tap 📎 next to the message box (or drop files on it in the desktop app) to add up to 4 pictures and 5 text or code files to a message: `.txt`, `.md`, `.js`, `.py`, `.json`, `.csv`, `.html` and any other plain-text file, up to 2 MB each. Pictures go to models that can see; a file is read on your device and its contents go to the model with your message (and stay part of the chat, so later questions can refer to it). Tap a file on a sent message to read it. Files that aren't text, like PDFs or zips, can't be attached yet.
+Tap 📎 next to the message box (or drop files on it in the desktop app) to add up to 10 pictures and 20 files to a message: PDFs (up to 40 MB; their text is read) and `.txt`, `.md`, `.js`, `.py`, `.json`, `.csv`, `.html` and any other plain-text file, up to 2 MB each. Pictures go to models that can see; a file is read on your device and its contents go to the model with your message (and stay part of the chat, so later questions can refer to it). Tap a file on a sent message to read it. Other files, like zips or Word documents, can't be attached yet. A scanned PDF has no text to read: attach its pages as pictures instead.
 
 ### How replies appear
 

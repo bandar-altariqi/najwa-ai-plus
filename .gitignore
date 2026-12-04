@@ -4,6 +4,8 @@ out/
 *.log
 .DS_Store
 www/
+# Built by scripts/build-pdf-text.mjs (pdf.js, for attaching PDFs)
+renderer/vendor/
 
 # Signing keys must never be committed (the test key is the only exception)
 *.keystore

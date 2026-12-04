@@ -168,6 +168,34 @@ const srv = http.createServer((req, res) => {
   });
   out(`Test connection's result shows next to the button (${JSON.stringify(testShown.slice(0, 60))})`, testShown.length > 0 && testShown !== 'Testing…');
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  // --- a PDF is attached as its text (pdf.js, loaded only then: vendor/pdf-text.js)
+  const pdfBytes = (() => {
+    const content = 'BT /F1 12 Tf 20 250 Td (Supplier Compliance Statement) Tj ET';
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+    let pdf = '%PDF-1.4\n';
+    const at = objs.map((o, i) => { const n = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return n; });
+    const x = pdf.length;
+    pdf += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+    return Buffer.from(pdf);
+  })();
+  await page.setInputFiles('#attachInput', { name: 'Attachment6-Supplier-Compliance-Statement-CloudPick.pdf', mimeType: 'application/pdf', buffer: pdfBytes });
+  await page.waitForFunction(() => attached.length > 0 || /isn't|Couldn't/.test(document.getElementById('toast').textContent), null, { timeout: 15000 }).catch(() => {});
+  const pdfAttached = await page.evaluate(() => ({ text: attached[0] && attached[0].text, chip: !!document.querySelector('.file-chip'), toast: document.getElementById('toast').textContent }));
+  out(`a PDF is attached as its text (${JSON.stringify(pdfAttached)})`, pdfAttached.text === 'Supplier Compliance Statement' && pdfAttached.chip);
+  await page.evaluate(() => { attached = []; drawPictures(); });
+  // …and a long message pops up as a rounded box, not a circle
+  const shape = await page.evaluate(async () => {
+    toast('Attachment6-Supplier-Compliance-Statement-CloudPick.pdf isn\'t a text file. Najwa AI can attach pictures, PDFs and text or code files (.txt, .md, .js, .py, .json, .csv…).');
+    await new Promise((r) => setTimeout(r, 50));
+    const t = document.getElementById('toast');
+    const b = t.getBoundingClientRect();
+    return { w: Math.round(b.width), h: Math.round(b.height), radius: getComputedStyle(t).borderTopLeftRadius };
+  });
+  await page.screenshot({ path: path.join(SHOTS, 'toast-long.png') });
+  out(`a long message is a rounded box, not a circle (${JSON.stringify(shape)})`, shape.radius === '14px' && shape.w > shape.h * 2);
+  await page.evaluate(() => hideToast());
 
   // --- phone: windows are sheets from the bottom
   await page.setViewportSize({ width: 390, height: 844 });
