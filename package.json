@@ -116,6 +116,7 @@
       "maintainer": "Bandar Altariqi <bandar9994@users.noreply.github.com>",
       "synopsis": "Najwa AI Plus by Bandar Altariqi: private AI chat with a full agent harness"
     },
+    "afterSign": "scripts/mac-sign.js",
     "copyright": "Copyright © 2026 Bandar Altariqi"
   },
   "homepage": "https://github.com/bandar9994/najwa-ai"

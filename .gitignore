@@ -18,3 +18,7 @@ google-oauth.json
 # whisper.cpp for voice chat in the desktop app (scripts/build-whisper.js)
 build/whisper*
 whisper-bin/
+
+# Mac signing certificate files (docs/MAC-SIGNING.md): never committed.
+plus-sign.*
+*.p12

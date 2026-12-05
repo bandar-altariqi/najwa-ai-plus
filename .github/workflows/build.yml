@@ -63,6 +63,37 @@ jobs:
         run: node scripts/build-whisper.js
       # The PDF reader (pdf.js), in the app as renderer/vendor/pdf-text.js.
       - run: node scripts/build-pdf-text.mjs
+      # Mac: Plus's own signing certificate, so macOS sees each update as the
+      # same app and doesn't ask for the keychain password again (see
+      # scripts/mac-sign.js and docs/MAC-SIGNING.md).
+      - name: Mac signing certificate
+        if: runner.os == 'macOS'
+        env:
+          MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+          MAC_SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
+        run: |
+          if [ -z "$MAC_SIGN_P12" ] || [ -z "$MAC_SIGN_PASSWORD" ]; then
+            echo "::warning::MAC_SIGN_P12 / MAC_SIGN_PASSWORD are not set, so this Mac build is signed ad hoc and macOS asks for the keychain password after each update."
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/plus-sign.keychain-db"
+          KCPASS=$(openssl rand -hex 16)
+          security create-keychain -p "$KCPASS" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KCPASS" "$KC"
+          echo "$MAC_SIGN_P12" | base64 --decode > "$RUNNER_TEMP/plus-sign.p12"
+          security import "$RUNNER_TEMP/plus-sign.p12" -k "$KC" -P "$MAC_SIGN_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/plus-sign.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          # By the certificate's SHA-1, so codesign doesn't need it to be trusted.
+          ID=$(security find-certificate -c "Najwa AI Plus" -Z "$KC" | awk '/SHA-1 hash:/ {print $3; exit}')
+          if [ -z "$ID" ]; then
+            echo "::error::MAC_SIGN_P12 has no certificate named \"Najwa AI Plus Signing\" (see docs/MAC-SIGNING.md)."
+            exit 1
+          fi
+          echo "MAC_SIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
+          echo "MAC_SIGN_KEYCHAIN=$KC" >> "$GITHUB_ENV"
       - run: npx electron-builder --publish never
       - name: Check speech recognition is in the app
         shell: bash
