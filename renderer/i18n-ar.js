@@ -545,6 +545,13 @@
     'Delete {} from this phone? You can download it again later.': 'حذف {} من هذا الجوال؟ يمكنك تحميله مرة أخرى لاحقًا.',
     'These models run entirely on your phone: private, free and offline. Download one once over Wi-Fi. Smaller models answer faster; bigger ones are smarter.': 'هذه النماذج تعمل على جوالك بالكامل: خاصة ومجانية وبدون إنترنت. حمّل النموذج مرة واحدة فقط عبر Wi-Fi. النماذج الصغيرة أسرع في الرد، والكبيرة أذكى.',
     'Add any GGUF model by link': 'إضافة أي نموذج GGUF عن طريق الرابط',
+    // A model file already on the phone (native-engine.js importModel).
+    'Add a model file from this phone': 'إضافة ملف نموذج من هذا الجوال',
+    'Choose a model file…': 'اختيار ملف نموذج…',
+    'A .gguf model you already have on this phone, for example downloaded in the browser or copied from a computer. Najwa AI copies it into its own storage, so you can delete the original afterwards.': 'نموذج ‎.gguf‎ موجود عندك على هذا الجوال، مثل نموذج حمّلته من المتصفح أو نسخته من الكمبيوتر. ينسخه نجوى AI إلى مساحته الخاصة، فتستطيع حذف الملف الأصلي بعدها.',
+    'Copying from this phone': 'جارٍ النسخ من هذا الجوال',
+    'Or choose the vision file on this phone…': 'أو اختر ملف الرؤية من هذا الجوال…',
+    'Adding a model file from this phone needs the native engine, which this phone can\'t run.': 'إضافة ملف نموذج من هذا الجوال تحتاج المحرك الأصلي، وهذا الجوال لا يستطيع تشغيله.',
     'Memory for the conversation (context)': 'ذاكرة المحادثة (السياق)',
     'Larger remembers more of a long chat but uses more RAM and is slower.': 'كلما زادت تذكّر النموذج جزءًا أكبر من المحادثة الطويلة، لكنه يستهلك ذاكرة RAM أكثر ويصبح أبطأ.',
     'The link must point to a .gguf file': 'يجب أن يكون الرابط لملف ‎.gguf',

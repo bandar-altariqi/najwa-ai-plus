@@ -112,3 +112,5 @@ jobs:
             gh release delete-asset android-latest version.json --yes 2>/dev/null || true
           fi
           gh release edit android-latest --title "Najwa AI Plus for Android ${VERSION}" --notes "$notes"
+          # The release's date is the update's date in apps that track releases.
+          bash scripts/refresh-release.sh android-latest

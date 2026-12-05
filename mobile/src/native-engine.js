@@ -132,6 +132,8 @@ const downloads = new Map(); // url -> { loaded, total, error }
 const visionUrls = new Map(); // vision file url -> the model's name
 const progressListeners = new Set();
 const namesByUrl = new Map();
+// Copies from the phone that finished before their importModel() call returned.
+const finished = new Set();
 
 function emitProgress() {
   for (const cb of progressListeners) cb(downloadState());
@@ -139,6 +141,7 @@ function emitProgress() {
 
 function onDownloadEvent(evt) {
   const d = downloads.get(evt.url) || {};
+  if (evt.done && String(evt.url).startsWith('import:')) finished.add(evt.url);
   if (evt.done) {
     if (evt.error && evt.error !== 'cancelled') downloads.set(evt.url, { ...d, error: evt.error });
     else downloads.delete(evt.url);
@@ -201,6 +204,22 @@ export async function download(url) {
     downloads.set(url, { error: err.message || String(err) });
     emitProgress();
   }
+}
+
+// A model file already on the phone (downloaded in the browser, copied from a
+// computer…): picked in the phone's own file picker and copied into Najwa AI's
+// models (the original stays). With `visionFor`, the file is that model's
+// vision file. Its progress shows like a download's, under "import:<name>".
+// Resolves with the model's file name, or null when nothing was picked.
+export async function importModel({ visionFor = null } = {}) {
+  const r = await Llama.importModel(visionFor ? { saveAs: visionFileFor(visionFor) } : {});
+  if (!r || r.cancelled) return null;
+  if (visionFor) visionUrls.set(r.url, visionFor);
+  if (!finished.delete(r.url) && !downloads.has(r.url)) {
+    downloads.set(r.url, { loaded: 0, total: r.size > 0 ? r.size : 0 });
+    emitProgress();
+  }
+  return r.name;
 }
 
 // A vision model's image part (its "mmproj" GGUF, made for that model) is

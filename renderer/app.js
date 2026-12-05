@@ -4433,11 +4433,25 @@ function onDeviceCard(p, changed, bind, field, onCleanup) {
   const customVision = h('input', { class: 'input', placeholder: 'Vision file (optional): https://huggingface.co/…/mmproj-F16.gguf' });
   const visionOpen = new Set(); // models whose "add a vision file" box is open
   let nativeEngine = false;
+  // A model file (or, with visionFor, a model's vision file) already on the
+  // phone: picked in the phone's file picker and copied in (native engine).
+  const pickFile = async (visionFor = null) => {
+    try {
+      if (await od.importModel({ visionFor })) draw();
+    } catch (err) {
+      toast(errorText(err), 6000);
+    }
+  };
+  const fromPhone = field('Add a model file from this phone',
+    h('button', { class: 'btn', text: 'Choose a model file…', onclick: () => pickFile() }),
+    'A .gguf model you already have on this phone, for example downloaded in the browser or copied from a computer. Najwa AI copies it into its own storage, so you can delete the original afterwards.');
+  fromPhone.hidden = true;
 
   // Which engine runs the models, and the matching GPU switch.
   od.engine().then((eng) => {
     nativeEngine = eng.kind === 'native';
     customVision.hidden = !nativeEngine;
+    fromPhone.hidden = !nativeEngine || !od.importModel;
     if (eng.kind === 'native') {
       engineLine.textContent = eng.gpu
         ? `Engine: llama.cpp (native) · GPU: ${eng.gpu}`
@@ -4502,7 +4516,12 @@ function onDeviceCard(p, changed, bind, field, onCleanup) {
     const rows = [...catalog];
     for (const m of downloaded) if (!catalog.some((c) => c.url === m.url)) rows.push({ name: displayModel(m.name), note: 'Custom model', url: m.url, size: m.size });
     // (A vision file being downloaded shows on its model's row.)
-    for (const [url, d] of Object.entries(downloads)) if (!d.vision && !rows.some((r) => r.url === url)) rows.push({ name: displayModel(url.split('/').pop()), note: 'Custom model', url });
+    for (const [url, d] of Object.entries(downloads)) {
+      if (d.vision || rows.some((r) => r.url === url)) continue;
+      // A model file being copied from this phone ("import:<name>").
+      const copying = url.startsWith('import:');
+      rows.push({ name: displayModel(copying ? url.slice(7) : url.split('/').pop()), note: copying ? 'Copying from this phone' : 'Custom model', url, copying });
+    }
 
     // A downloaded model's pictures: whether it can see them, and adding or removing its vision file.
     const visionLine = (got) => {
@@ -4541,6 +4560,14 @@ function onDeviceCard(p, changed, bind, field, onCleanup) {
                 od.downloadVision(got.name, link.value.trim()).catch((err) => toast(errorText(err)));
               }
             })),
+          od.importModel ? h('button', {
+            class: 'link-btn',
+            text: 'Or choose the vision file on this phone…',
+            onclick: () => {
+              visionOpen.delete(got.name);
+              pickFile(got.name);
+            }
+          }) : null,
           entry && entry[1].error ? h('div', { class: 'sub bad', text: entry[1].error }) : null);
       }
       return h('div', { class: 'sub od-vision' },
@@ -4578,6 +4605,11 @@ function onDeviceCard(p, changed, bind, field, onCleanup) {
           h('div', { class: 'progress' }, h('div', { class: 'bar', style: `width:${pct}%` })),
           h('span', { class: 'status', text: dl.total ? `${pct}%` : 'Starting…' }),
           h('button', { class: 'btn', text: 'Cancel', onclick: () => od.cancel(m.url) }));
+      } else if (m.copying) {
+        // A copy from this phone that failed: picking the file again is the retry.
+        right = h('div', { class: 'od-actions' },
+          h('span', { class: 'status bad', title: dl.error, text: 'Failed' }),
+          h('button', { class: 'btn', text: 'Dismiss', onclick: () => od.cancel(m.url) }));
       } else {
         right = h('div', { class: 'od-actions' },
           dl && dl.error ? h('span', { class: 'status bad', title: dl.error, text: 'Failed' }) : null,
@@ -4634,6 +4666,7 @@ function onDeviceCard(p, changed, bind, field, onCleanup) {
         })),
       customVision), null),
     customHelp,
+    fromPhone,
     field('Memory for the conversation (context)', bind(ctx, p, 'contextSize', Number),
       'Larger remembers more of a long chat but uses more RAM and is slower.'),
     gpuBox);

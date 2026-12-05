@@ -688,6 +688,13 @@ window.balimda = {
       // The model by name, or by its download link.
       return e.downloadVision(/^https?:/i.test(modelName) ? e.modelName(modelName) : modelName, url);
     },
+    // A model file already on this phone (or, with visionFor, a model's vision
+    // file), picked in the phone's file picker and copied in (native engine only).
+    importModel: async ({ visionFor = null } = {}) => {
+      const e = await engine();
+      if (!e.importModel) throw new Error('Adding a model file from this phone needs the native engine, which this phone can\'t run.');
+      return e.importModel({ visionFor: visionFor && /^https?:/i.test(visionFor) ? e.modelName(visionFor) : visionFor });
+    },
     removeVision: async (modelName) => {
       const e = await engine();
       if (e.removeVision) await e.removeVision(modelName);

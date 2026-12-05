@@ -146,3 +146,5 @@ jobs:
             gh release delete-asset desktop-latest "$old" --yes || true
           done
           gh release edit desktop-latest --title "Najwa AI Plus for Windows, macOS and Linux (latest build)" --notes "$notes"
+          # The release's date is the update's date in apps that track releases.
+          bash scripts/refresh-release.sh desktop-latest

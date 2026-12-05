@@ -78,3 +78,5 @@ jobs:
           node scripts/release-manifest.js --version "1.0.${GITHUB_RUN_NUMBER}" --dir manifest --prev prev/version.json
           gh release upload ios-latest manifest/version.json --clobber
           gh release edit ios-latest --notes "$notes"
+          # The release's date is the update's date in apps that track releases.
+          bash scripts/refresh-release.sh ios-latest

@@ -4,11 +4,18 @@
 
 package com.bandaraltariqi.najwa;
 
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -29,7 +36,8 @@ import org.json.JSONObject;
  * Models are GGUF files kept in the app's private storage (files/models).
  *
  * Events: "token" {requestId, text}, "status" {requestId, status},
- *         "download" {url, loaded, total, done, error}
+ *         "download" {url, loaded, total, done, error} (also for a model file
+ *         copied from the phone: url "import:<name>")
  */
 @CapacitorPlugin(name = "Llama")
 public class LlamaPlugin extends Plugin {
@@ -405,6 +413,135 @@ public class LlamaPlugin extends Plugin {
         if (prefs.getBoolean("askedNotifications", false)) return;
         prefs.edit().putBoolean("askedNotifications", true).apply();
         androidx.core.app.ActivityCompat.requestPermissions(getActivity(), new String[] {perm}, 7002);
+    }
+
+    // ---- a model file already on the phone ---------------------------------------
+    // importModel() opens Android's file picker; the GGUF file picked is copied
+    // into the models folder (the original stays where it was). importModel({
+    // saveAs: "<model>.mmproj"}) does the same for a model's vision file.
+    // Resolves with {cancelled: true}, or {name, url: "import:<name>", size}
+    // once the copy has started; its progress comes as "download" events for
+    // that url, and cancelDownload({url}) stops it.
+
+    @PluginMethod
+    public void importModel(PluginCall call) {
+        String saveAs = call.getString("saveAs", null);
+        if (saveAs != null && !saveAs.matches("[A-Za-z0-9._-]+\\.mmproj")) {
+            call.reject("A vision file is saved as <model>.mmproj");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // GGUF has no file type Android knows, so any file can be picked; it's checked after.
+        intent.setType("*/*");
+        startActivityForResult(call, intent, "modelPicked");
+    }
+
+    @ActivityCallback
+    private void modelPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            JSObject none = new JSObject();
+            none.put("cancelled", true);
+            call.resolve(none);
+            return;
+        }
+        Uri uri = data.getData();
+        String saveAs = call.getString("saveAs", null);
+        String shown = null;
+        long size = -1;
+        try (Cursor c = getContext().getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                shown = c.getString(0);
+                if (!c.isNull(1)) size = c.getLong(1);
+            }
+        } catch (Exception ignored) {
+            // the name and size are only nice to have
+        }
+        String name;
+        if (saveAs != null) {
+            name = saveAs;
+        } else {
+            name = (shown == null ? "model.gguf" : shown).replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!name.toLowerCase().endsWith(".gguf")) name = name + ".gguf";
+        }
+        // A GGUF file starts with "GGUF": anything else isn't a model llama.cpp can open.
+        try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+            byte[] magic = new byte[4];
+            int got = in == null ? -1 : in.read(magic);
+            if (got != 4 || !"GGUF".equals(new String(magic, "US-ASCII"))) {
+                call.reject(saveAs != null
+                    ? "That file isn't a vision file: pick the model's mmproj .gguf file."
+                    : "That file isn't a GGUF model. Pick a .gguf file (for example one downloaded from Hugging Face).");
+                return;
+            }
+        } catch (Exception e) {
+            call.reject("Couldn't open that file: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+            return;
+        }
+        File target = modelFile(name);
+        if (saveAs == null && target.exists()) {
+            call.reject(name + " is already in Najwa AI's models.");
+            return;
+        }
+        File part = new File(target.getPath() + ".part");
+        String key = "import:" + target.getName();
+        JSObject started = new JSObject();
+        started.put("name", target.getName());
+        started.put("url", key);
+        started.put("size", size);
+        if (activeParts.contains(part.getName())) {
+            call.resolve(started);
+            return;
+        }
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        cancelledDownloads.put(key, cancelled);
+        activeParts.add(part.getName());
+        call.resolve(started);
+        final boolean isVision = saveAs != null;
+        final long total = size;
+        downloads.execute(() -> {
+            long done = 0;
+            try (InputStream in = getContext().getContentResolver().openInputStream(uri);
+                 FileOutputStream out = new FileOutputStream(part)) {
+                if (in == null) throw new Exception("Couldn't open that file.");
+                byte[] buf = new byte[1 << 20];
+                long lastEmit = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (cancelled.get()) throw new InterruptedException("cancelled");
+                    out.write(buf, 0, n);
+                    done += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit > 300) {
+                        lastEmit = now;
+                        emitDownload(key, done, total, false, null);
+                    }
+                }
+                out.getFD().sync();
+            } catch (InterruptedException e) {
+                part.delete();
+                emitDownload(key, done, total, true, "cancelled");
+                return;
+            } catch (Exception e) {
+                part.delete();
+                String why = e.getMessage() == null ? e.toString() : e.getMessage();
+                emitDownload(key, done, total, true, why.contains("ENOSPC") || why.contains("No space")
+                    ? "Not enough free space on the phone for this model." : why);
+                return;
+            } finally {
+                activeParts.remove(part.getName());
+                cancelledDownloads.remove(key);
+            }
+            if (!part.renameTo(target)) {
+                part.delete();
+                emitDownload(key, done, total, true, "Couldn't save the model file.");
+                return;
+            }
+            if (!isVision) noteDownloaded(target.getName(), null, target.length());
+            emitDownload(key, done, done, true, null);
+        });
     }
 
     @PluginMethod

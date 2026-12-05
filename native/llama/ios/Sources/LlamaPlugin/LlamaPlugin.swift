@@ -3,6 +3,8 @@
 // keep the Najwa AI name and the "Najwa AI by Bandar Altariqi" credit; no rebranding.
 
 import Foundation
+import UIKit
+import UniformTypeIdentifiers
 import Capacitor
 import BalimdaEngine
 
@@ -13,10 +15,11 @@ import BalimdaEngine
  * mobile/src/native-engine.js works unchanged.
  *
  * Events: "token" {requestId, text}, "status" {requestId, status, device},
- *         "download" {url, loaded, total, done, error}
+ *         "download" {url, loaded, total, done, error} (also for a model file
+ *         copied from the phone: url "import:<name>")
  */
 @objc(LlamaPlugin)
-public class LlamaPlugin: CAPPlugin, CAPBridgedPlugin {
+public class LlamaPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
     public let identifier = "LlamaPlugin"
     public let jsName = "Llama"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -25,6 +28,7 @@ public class LlamaPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "deleteModel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "importModel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "generate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unloadModel", returnType: CAPPluginReturnPromise)
@@ -36,6 +40,10 @@ public class LlamaPlugin: CAPPlugin, CAPBridgedPlugin {
     private var activeRequests: [String: StopFlag] = [:]
     private var downloads: [String: Download] = [:]
     private var activeParts = Set<String>()
+    // Model files being copied from the phone (importModel), by "import:<name>".
+    private var imports: [String: StopFlag] = [:]
+    // The importModel call waiting for the file picker (main queue only).
+    private var picking: (call: CAPPluginCall, saveAs: String?)?
 
     // Loaded model (only touched on the inference queue).
     private var engine: OpaquePointer?
@@ -262,9 +270,165 @@ public class LlamaPlugin: CAPPlugin, CAPBridgedPlugin {
         let url = call.getString("url") ?? ""
         lock.lock()
         let job = downloads[url]
+        let copying = imports[url]
         lock.unlock()
         job?.cancel()
+        copying?.value = true
         call.resolve()
+    }
+
+    // ---- a model file already on the phone ---------------------------------------
+    // importModel() opens the Files picker; the GGUF file picked is copied into
+    // the models folder (the original stays where it was). importModel({saveAs:
+    // "<model>.mmproj"}) does the same for a model's vision file. Resolves with
+    // {cancelled: true}, or {name, url: "import:<name>", size} once the copy has
+    // started; its progress comes as "download" events for that url, and
+    // cancelDownload({url}) stops it.
+
+    @objc func importModel(_ call: CAPPluginCall) {
+        let saveAs = call.getString("saveAs")
+        if let saveAs = saveAs, saveAs.range(of: "^[A-Za-z0-9._-]+\\.mmproj$", options: .regularExpression) == nil {
+            call.reject("A vision file is saved as <model>.mmproj")
+            return
+        }
+        DispatchQueue.main.async {
+            guard let screen = self.bridge?.viewController else {
+                call.reject("Couldn't open the file picker.")
+                return
+            }
+            if let earlier = self.picking { earlier.call.resolve(["cancelled": true]) }
+            self.picking = (call, saveAs)
+            // GGUF has no file type iOS knows, so any file can be picked; it's checked after.
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: false)
+            picker.allowsMultipleSelection = false
+            picker.delegate = self
+            screen.present(picker, animated: true)
+        }
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard let pending = picking else { return }
+        picking = nil
+        pending.call.resolve(["cancelled": true])
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let pending = picking else { return }
+        picking = nil
+        guard let source = urls.first else {
+            pending.call.resolve(["cancelled": true])
+            return
+        }
+        startImport(from: source, call: pending.call, saveAs: pending.saveAs)
+    }
+
+    private func startImport(from source: URL, call: CAPPluginCall, saveAs: String?) {
+        let scoped = source.startAccessingSecurityScopedResource()
+        let release = { if scoped { source.stopAccessingSecurityScopedResource() } }
+        var name: String
+        if let saveAs = saveAs {
+            name = saveAs
+        } else {
+            name = String(source.lastPathComponent.map { ch -> Character in
+                (ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "_" || ch == "-")) ? ch : "_"
+            })
+            if !name.lowercased().hasSuffix(".gguf") { name += ".gguf" }
+        }
+        guard let input = try? FileHandle(forReadingFrom: source) else {
+            release()
+            call.reject("Couldn't open that file.")
+            return
+        }
+        // A GGUF file starts with "GGUF": anything else isn't a model llama.cpp can open.
+        let magic = (try? input.read(upToCount: 4)) ?? Data()
+        guard magic == Data("GGUF".utf8), (try? input.seek(toOffset: 0)) != nil else {
+            try? input.close()
+            release()
+            call.reject(saveAs != nil
+                ? "That file isn't a vision file: pick the model's mmproj .gguf file."
+                : "That file isn't a GGUF model. Pick a .gguf file (for example one downloaded from Hugging Face).")
+            return
+        }
+        let target = modelFile(name)
+        if saveAs == nil && FileManager.default.fileExists(atPath: target.path) {
+            try? input.close()
+            release()
+            call.reject("\(target.lastPathComponent) is already in Najwa AI's models.")
+            return
+        }
+        let part = target.appendingPathExtension("part")
+        let key = "import:" + target.lastPathComponent
+        let total = Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? -1)
+        let flag = StopFlag()
+        lock.lock()
+        let running = activeParts.contains(part.lastPathComponent)
+        if !running {
+            activeParts.insert(part.lastPathComponent)
+            imports[key] = flag
+        }
+        lock.unlock()
+        let started: [String: Any] = ["name": target.lastPathComponent, "url": key, "size": total]
+        if running {
+            try? input.close()
+            release()
+            call.resolve(started)
+            return
+        }
+        call.resolve(started)
+        let isVision = saveAs != nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            var copied: Int64 = 0
+            var failure: String?
+            FileManager.default.createFile(atPath: part.path, contents: nil)
+            if let output = try? FileHandle(forWritingTo: part) {
+                var lastEmit = Date.distantPast
+                while true {
+                    if flag.value {
+                        failure = "cancelled"
+                        break
+                    }
+                    let chunk: Data
+                    do {
+                        chunk = try autoreleasepool { try input.read(upToCount: 1 << 20) } ?? Data()
+                    } catch {
+                        failure = "Couldn't read that file: \(error.localizedDescription)"
+                        break
+                    }
+                    if chunk.isEmpty { break }
+                    do {
+                        try output.write(contentsOf: chunk)
+                    } catch {
+                        failure = (error as NSError).code == NSFileWriteOutOfSpaceError
+                            ? "Not enough free space on the phone for this model."
+                            : "Couldn't save the model file: \(error.localizedDescription)"
+                        break
+                    }
+                    copied += Int64(chunk.count)
+                    if Date().timeIntervalSince(lastEmit) > 0.3 {
+                        lastEmit = Date()
+                        self.notifyListeners("download", data: ["url": key, "loaded": copied, "total": total, "done": false])
+                    }
+                }
+                try? output.close()
+            } else {
+                failure = "Couldn't save the model file."
+            }
+            try? input.close()
+            release()
+            if failure == nil {
+                try? FileManager.default.removeItem(at: target)   // a vision file is replaced
+                if (try? FileManager.default.moveItem(at: part, to: target)) == nil { failure = "Couldn't save the model file." }
+            }
+            if failure != nil { try? FileManager.default.removeItem(at: part) }
+            self.lock.lock()
+            self.activeParts.remove(part.lastPathComponent)
+            self.imports.removeValue(forKey: key)
+            self.lock.unlock()
+            if failure == nil && !isVision { self.noteDownloaded(target.lastPathComponent, url: nil, size: self.fileSize(target)) }
+            var evt: [String: Any] = ["url": key, "loaded": copied, "total": failure == nil ? copied : total, "done": true]
+            if let failure = failure { evt["error"] = failure }
+            self.notifyListeners("download", data: evt)
+        }
     }
 
     // ---- inference ------------------------------------------------------------------
