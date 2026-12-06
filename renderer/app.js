@@ -3572,7 +3572,7 @@ function syncView(onCleanup, field) {
     const label = syncLabel(st);
     return [
       field('Syncing with', st.provider === 'gdrive'
-        ? h('div', {}, st.label, h('div', { class: 'help', text: 'In a hidden Najwa AI folder in your Drive. It uses a little of your Drive storage.' }))
+        ? h('div', {}, st.label, h('div', { class: 'help', text: 'In a hidden folder in your Drive, kept apart from Najwa AI\'s chats. It uses a little of your Drive storage.' }))
         : link(st.label, st.link)),
       h('p', { class: `status ${label.cls}`, text: label.text }),
       st.error ? h('p', { class: 'help', text: st.error }) : null,
@@ -3659,7 +3659,7 @@ function syncView(onCleanup, field) {
   const driveForm = () => {
     const { pass, node } = passField();
     return [
-      h('p', { text: 'Your chats are kept in a hidden Najwa AI folder in your Google Drive. Najwa AI cannot see anything else in your Drive, and your chats are encrypted on this device first, so not even Google can read them.' }),
+      h('p', { text: 'Your chats are kept in a hidden folder in your Google Drive, apart from Najwa AI\'s chats: each app has its own chat history. Najwa AI Plus cannot see anything else in your Drive, and your chats are encrypted on this device first, so not even Google can read them.' }),
       h('ol', { class: 'steps' },
         h('li', {}, 'Choose a sync passphrase below.'),
         h('li', {}, S.info.mobile ? 'Tap the button and pick your Google account.' : 'Click the button, then sign in to Google in your browser.'),

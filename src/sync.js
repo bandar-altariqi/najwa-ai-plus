@@ -350,16 +350,47 @@ function driveError(status, data) {
 // see this folder, and Najwa AI cannot see anything else in the user's Drive.
 // Each chat is its own file; its modifiedAt and deleted flag are kept in the
 // file's appProperties, so listing the folder is the chat index.
+//
+// Najwa AI and Najwa AI Plus sign in with the same Google project, so they
+// get the same hidden folder. Plus keeps its own chats apart in it (its
+// "space"): its files are named "plus/…" and labelled app=plus, it only lists
+// files with that label, and Najwa AI (which reads "chats/…" and
+// "balimda-sync.json") never takes them for its own. A space of null is the
+// folder as Najwa AI uses it: only read, to move an older Plus setup over.
+const DRIVE_SPACE = 'plus';
+
 class DriveRemote {
   /**
    * @param token   async (force) => access token; force asks for a fresh one
+   * @param space   DRIVE_SPACE, or null for the files Najwa AI keeps there
    */
-  constructor({ token, account, metaId, fetch }) {
+  constructor({ token, account, metaId, fetch, space = DRIVE_SPACE }) {
     this.token = token;
     this.account = account || null;
     this.metaId = metaId || null;
     this.fetch = fetch || ((...args) => globalThis.fetch(...args));
     this.usesIndex = false;
+    this.space = space || null;
+    this.prefix = this.space ? `${this.space}/` : '';
+  }
+
+  // Drive's name for a file, and back.
+  _name(name) {
+    return this.prefix + name;
+  }
+
+  _unname(name) {
+    return name.startsWith(this.prefix) ? name.slice(this.prefix.length) : null;
+  }
+
+  // Only this space's files; Najwa AI's files have no app label.
+  _query(q) {
+    const mine = this.space ? `appProperties has { key='app' and value='${this.space}' }` : '';
+    return [q, mine].filter(Boolean).join(' and ');
+  }
+
+  _props(appProperties) {
+    return this.space ? { ...appProperties, app: this.space } : appProperties;
   }
 
   describe() {
@@ -422,10 +453,15 @@ class DriveRemote {
         pageSize: '1000',
         fields: 'nextPageToken,files(id,name,appProperties,createdTime,modifiedTime)'
       });
-      if (q) params.set('q', q);
+      const query = this._query(q);
+      if (query) params.set('q', query);
       if (page) params.set('pageToken', page);
       const r = await this.req('GET', `${DRIVE}/files?${params}`);
-      files.push(...r.files);
+      // Back to the names the sync uses; another space's files are left out.
+      for (const f of r.files) {
+        const name = this._unname(f.name);
+        if (name != null) files.push({ ...f, name });
+      }
       page = r.nextPageToken || '';
     } while (page);
     return files;
@@ -446,12 +482,12 @@ class DriveRemote {
 
   create(name, content, appProperties = {}) {
     return this.req('POST', `${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id`,
-      this._multipart({ name, parents: ['appDataFolder'], mimeType: 'text/plain', appProperties }, content));
+      this._multipart({ name: this._name(name), parents: ['appDataFolder'], mimeType: 'text/plain', appProperties: this._props(appProperties) }, content));
   }
 
   update(id, content, appProperties = {}) {
     return this.req('PATCH', `${DRIVE_UPLOAD}/files/${id}?uploadType=multipart&fields=id`,
-      this._multipart({ appProperties }, content));
+      this._multipart({ appProperties: this._props(appProperties) }, content));
   }
 
   remove(id) {
@@ -467,6 +503,8 @@ class DriveRemote {
       orderBy: 'modifiedTime desc',
       fields: 'files(id,modifiedTime)'
     });
+    const query = this._query('');
+    if (query) params.set('q', query);
     const r = await this.req('GET', `${DRIVE}/files?${params}`);
     const f = r.files[0];
     if (f) return `${f.id}@${f.modifiedTime}`;
@@ -493,7 +531,7 @@ class DriveRemote {
   }
 
   async _metaFiles() {
-    const files = await this.list(`name = '${META_FILE}'`);
+    const files = await this.list(`name = '${this._name(META_FILE)}'`);
     return files.sort((a, b) => String(a.createdTime).localeCompare(String(b.createdTime)));
   }
 
@@ -574,7 +612,8 @@ class DriveRemote {
     return null;
   }
 
-  // Starting over: removes everything Najwa AI keeps in its folder.
+  // Starting over: removes everything this app keeps in its folder (Plus:
+  // only its own space; Najwa AI's chats stay).
   async erase() {
     const files = await this.list();
     // The list can trail behind a file made a moment ago.
@@ -860,6 +899,8 @@ class Sync {
       return new DriveRemote({
         account: cfg.account,
         metaId: cfg.metaId,
+        // A setup from before Plus had its own space is moved over first (_ownSpace).
+        space: cfg.space === undefined ? null : cfg.space,
         fetch: this.fetch,
         token: (force) => {
           if (!this.googleAuth) throw new SyncError('Google sign-in is not available in this version of the app.');
@@ -891,7 +932,7 @@ class Sync {
     } else if (provider === 'gdrive') {
       if (!this.googleAuth) throw new SyncError('Google sign-in is not available in this version of the app.');
       const signed = await this.googleAuth.signIn();
-      cfg = { provider, account: signed.account || null, secret: signed.secret || null };
+      cfg = { provider, account: signed.account || null, secret: signed.secret || null, space: DRIVE_SPACE };
       remote = this._remoteFor(cfg);
       if (!cfg.account) {
         cfg.account = await remote.email().catch(() => null);
@@ -920,15 +961,45 @@ class Sync {
 
     this.config = { ...cfg, key: toBase64(keyBytes) };
     this.remote = remote;
-    const saved = { ...cfg, key: this.encrypt(this.config.key) };
-    if (cfg.token) saved.token = this.encrypt(cfg.token);
-    if (cfg.secret) saved.secret = this.encrypt(cfg.secret);
-    await this.storage.writeFile(CONFIG_FILE, saved);
+    await this._saveConfig();
     // A fresh start: every chat is compared with the synced copy once.
     this.state = {};
     await this.storage.writeFile(STATE_FILE, this.state);
     await this.run();
     return this.status();
+  }
+
+  async _saveConfig() {
+    const { key, token, secret, ...cfg } = this.config;
+    const saved = { ...cfg, key: this.encrypt(key) };
+    if (token) saved.token = this.encrypt(token);
+    if (secret) saved.secret = this.encrypt(secret);
+    await this.storage.writeFile(CONFIG_FILE, saved);
+  }
+
+  // Google Drive set up before Plus had its own space there: its chats were
+  // in the files Najwa AI uses too. Plus moves to its own space, keeping the
+  // same passphrase (the setup file is copied), and then uploads its chats
+  // there as on a first sync. Nothing is deleted, here or in Najwa AI's files.
+  async _ownSpace() {
+    const cfg = this.config;
+    if (!cfg || cfg.provider !== 'gdrive' || cfg.space === DRIVE_SPACE) return;
+    const remote = this._remoteFor({ ...cfg, space: DRIVE_SPACE, metaId: null });
+    let meta = await remote.readMeta();
+    if (!meta) {
+      const shared = await this._remoteFor({ ...cfg, space: null }).readMeta();
+      if (!shared) throw gone('The sync data in Google Drive was removed. Set up sync again.');
+      meta = await remote.createMeta(shared);
+    }
+    // Another Plus device may have moved first, with a newer passphrase.
+    const key = await importKey(fromBase64(cfg.key));
+    if (await unseal(key, JSON.parse(meta).check).catch(() => null) !== CHECK_TEXT) {
+      throw gone('Sync was started over with a new passphrase on another device. Set it up again here with the new passphrase.');
+    }
+    this.config = { ...cfg, space: DRIVE_SPACE, metaId: remote.metaId };
+    this.remote = remote;
+    await this._saveConfig();
+    this.state = {};
   }
 
   async disconnect() {
@@ -1020,6 +1091,7 @@ class Sync {
   }
 
   async _syncOnce() {
+    await this._ownSpace();
     const remote = this.remote;
     const key = await importKey(fromBase64(this.config.key));
     const storage = this.storage;

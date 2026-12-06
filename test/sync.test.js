@@ -122,7 +122,12 @@ function fakeDrive({ expireFirstToken = false } = {}) {
       assert.strictEqual(u.searchParams.get('spaces'), 'appDataFolder');
       let list = [...files.values()].filter((f) => !f.hidden);
       const q = u.searchParams.get('q');
-      if (q) list = list.filter((f) => f.name === q.match(/name = '(.+)'/)[1]);
+      // The two kinds of query the app makes: by name, and by app label.
+      const name = q && q.match(/name = '([^']+)'/);
+      if (name) list = list.filter((f) => f.name === name[1]);
+      const label = q && q.match(/appProperties has \{ key='(\w+)' and value='(\w+)' \}/);
+      if (label) list = list.filter((f) => f.appProperties[label[1]] === label[2]);
+      if (q && !name && !label) throw new Error(`unexpected query ${q}`);
       if (u.searchParams.get('orderBy') === 'modifiedTime desc') list.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
       return reply(200, { files: list.slice(0, Number(u.searchParams.get('pageSize')) || 1000).map(view) });
     }
@@ -198,7 +203,8 @@ const BACKENDS = {
       fetch: drive.fetch,
       googleAuth: fakeGoogleAuth(drive),
       connect: { provider: 'gdrive' },
-      has: (name) => [...drive.files.values()].some((f) => f.name === name && f.appProperties.d !== '1'),
+      // Plus's own space in the folder (see DriveRemote).
+      has: (name) => [...drive.files.values()].some((f) => f.name === `plus/${name}` && f.appProperties.app === 'plus' && f.appProperties.d !== '1'),
       stored: () => drive.contents(),
       requests: () => drive.requests
     };
@@ -628,7 +634,7 @@ test('gdrive: works while Drive\'s file list is still catching up', async () => 
   assert.deepStrictEqual(await contents(phone.storage, chat.id), ['first message']);
 
   // Removing the setup file really is reported.
-  const meta = [...backend.server.files.values()].find((f) => f.name === 'balimda-sync.json');
+  const meta = [...backend.server.files.values()].find((f) => f.name === 'plus/balimda-sync.json');
   backend.server.files.delete(meta.id);
   const after = await phone.sync.run();
   assert.match(after.error, /removed|gone/);
@@ -642,8 +648,8 @@ test('gdrive: cleans up a chat file created twice at the same moment', async () 
   await addMessage(pc.storage, chat.id, 'hello');
   await pc.connect();
   // Simulate a second, older copy of the same chat file.
-  const [orig] = [...backend.server.files.values()].filter((f) => f.name === `chats/${chat.id}.enc`);
-  backend.server.files.set('dup', { ...orig, id: 'dup', appProperties: { m: '1', d: '0' } });
+  const [orig] = [...backend.server.files.values()].filter((f) => f.name === `plus/chats/${chat.id}.enc`);
+  backend.server.files.set('dup', { ...orig, id: 'dup', appProperties: { m: '1', d: '0', app: 'plus' } });
   const phone = await device(backend, 'phone');
   await phone.connect();
   assert.deepStrictEqual(await contents(phone.storage, chat.id), ['hello']);
@@ -729,4 +735,89 @@ test('a device says what it pushed, and soon() keeps the wait it already has', a
   pc.sync.stop && pc.sync.stop();
   clearTimeout(pc.sync.timer);
   pc.sync.timer = null;
+});
+
+// ---- Plus's own space in Google Drive ---------------------------------------
+// Najwa AI and Plus sign in with the same Google project, so they share one
+// hidden Drive folder. Plus keeps its chats apart in it.
+
+// The folder as Najwa AI (and Plus before it had its own space) leaves it:
+// files named "chats/…", "balimda-sync.json", with no app label.
+function asNajwaAiFiles(drive) {
+  for (const f of drive.files.values()) {
+    if (f.appProperties.app !== 'plus') continue;
+    f.name = f.name.replace(/^plus\//, '');
+    const { app, ...rest } = f.appProperties;
+    f.appProperties = rest;
+  }
+}
+const snapshot = (drive) => JSON.stringify([...drive.files.values()].filter((f) => f.appProperties.app !== 'plus').map((f) => [f.id, f.name, f.content, f.appProperties]));
+
+test('gdrive: Plus keeps its own chats, apart from Najwa AI\'s in the same folder', async () => {
+  const backend = BACKENDS.gdrive();
+  const najwa = await device(backend, 'najwa-ai');
+  const theirs = await najwa.storage.createChat({ title: 'Najwa AI chat' });
+  await addMessage(najwa.storage, theirs.id, 'from Najwa AI');
+  await najwa.connect('najwa ai passphrase');
+  asNajwaAiFiles(backend.server);
+  const before = snapshot(backend.server);
+
+  // Plus sets up its own sync, even with another passphrase.
+  const plus = await device(backend, 'plus');
+  const mine = await plus.storage.createChat({ title: 'Plus chat' });
+  await addMessage(plus.storage, mine.id, 'from Plus');
+  assert.strictEqual((await plus.connect()).error, null);
+  assert.deepStrictEqual(plus.storage.index.map((c) => c.id), [mine.id]);
+  assert.ok(backend.has(`chats/${mine.id}.enc`));
+  assert.ok(!backend.has(`chats/${theirs.id}.enc`));
+  assert.ok(backend.server.names().has('plus/balimda-sync.json'));
+  // Every Plus file is labelled, and Najwa AI's files are as they were.
+  for (const f of backend.server.files.values()) if (f.name.startsWith('plus/')) assert.strictEqual(f.appProperties.app, 'plus');
+  assert.strictEqual(snapshot(backend.server), before);
+
+  // Starting over removes only Plus's files.
+  await plus.sync.remote.erase();
+  assert.ok(![...backend.server.names()].some((n) => n.startsWith('plus/')));
+  assert.strictEqual(snapshot(backend.server), before);
+});
+
+test('gdrive: a Plus set up before it had its own space moves there, same passphrase, nothing lost', async () => {
+  const backend = BACKENDS.gdrive();
+  const pc = await device(backend, 'pc');
+  const old = await pc.storage.createChat({ title: 'Old chat' });
+  await addMessage(pc.storage, old.id, 'before the move');
+  await pc.connect();
+  const phone = await device(backend, 'phone');
+  await phone.connect();
+  assert.deepStrictEqual(await contents(phone.storage, old.id), ['before the move']);
+
+  // As older Plus versions left it: shared files, settings without a space.
+  asNajwaAiFiles(backend.server);
+  const legacyMeta = [...backend.server.files.values()].find((f) => f.name === 'balimda-sync.json').content;
+  for (const d of [pc, phone]) {
+    const { space, ...cfg } = await d.storage.readFile('sync.json', null);
+    await d.storage.writeFile('sync.json', cfg);
+    await d.sync.load();
+    assert.strictEqual(d.sync.remote.space, null);
+  }
+  const before = snapshot(backend.server);
+
+  assert.strictEqual((await pc.sync.run()).error, null);
+  assert.strictEqual(pc.sync.remote.space, 'plus');
+  assert.strictEqual((await pc.storage.readFile('sync.json', null)).space, 'plus');
+  const plusMeta = [...backend.server.files.values()].filter((f) => f.name === 'plus/balimda-sync.json');
+  assert.strictEqual(plusMeta.length, 1);
+  assert.strictEqual(plusMeta[0].content, legacyMeta);
+  assert.ok(backend.has(`chats/${old.id}.enc`));
+  assert.strictEqual(snapshot(backend.server), before);
+
+  // The phone moves too, into the same space, and they keep syncing.
+  assert.strictEqual((await phone.sync.run()).error, null);
+  assert.strictEqual(phone.sync.remote.space, 'plus');
+  assert.strictEqual([...backend.server.files.values()].filter((f) => f.name === 'plus/balimda-sync.json').length, 1);
+  await addMessage(pc.storage, old.id, 'after the move');
+  await pc.sync.run();
+  await phone.sync.run();
+  assert.deepStrictEqual(await contents(phone.storage, old.id), ['before the move', 'after the move']);
+  assert.strictEqual(snapshot(backend.server), before);
 });
