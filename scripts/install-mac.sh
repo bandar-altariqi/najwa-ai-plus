@@ -31,10 +31,14 @@ MNT="$WORK/mnt"
 # Keeps the script's own exit status: the bash that comes with macOS (3.2)
 # otherwise ends with the status of cleanup's last command, so a failed
 # install would look like it worked.
+# And an install that stopped before the end is a failure even when bash
+# says 0 (3.2 does after an unset-variable error).
+INSTALLED=""
 cleanup() {
   local status=$?
   hdiutil detach "$MNT" -quiet >/dev/null 2>&1 || true
   rm -rf "$WORK"
+  if [ -z "$INSTALLED" ] && [ "$status" = 0 ]; then status=1; fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -60,7 +64,7 @@ if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
   for _ in $(seq 1 20); do pgrep -x "$APP_NAME" >/dev/null 2>&1 || break; sleep 0.5; done
 fi
 
-say "Installing in $APPS…"
+say "Installing in ${APPS}…"
 mkdir -p "$MNT"
 hdiutil attach -nobrowse -noautoopen -quiet -mountpoint "$MNT" "$WORK/$FILE" || fail "the disk image couldn't be opened."
 SRC="$(ls -d "$MNT"/*.app 2>/dev/null | head -n 1)"
@@ -83,3 +87,4 @@ $SUDO xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
 
 say "Najwa AI Plus $VERSION is installed. Opening it…"
 open "$TARGET"
+INSTALLED=1

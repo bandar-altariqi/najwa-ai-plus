@@ -109,3 +109,9 @@ test('published with every desktop release, and in the README', () => {
   assert.match(read('README.md'), /curl -fsSL https:\/\/github\.com\/bandar-altariqi\/najwa-ai-plus\/releases\/download\/desktop-latest\/Najwa-AI-Plus-install-mac\.sh \| bash/);
   assert.ok(fs.statSync(SCRIPT).mode & 0o100, 'executable');
 });
+
+test('no $NAME right before a non-ASCII character (macOS bash 3.2 reads it as part of the name)', () => {
+  // "Installing in $APPS…" stopped the install on a Mac: "APPS…: unbound variable".
+  const bad = read('scripts/install-mac.sh').split('\n').filter((l) => /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l));
+  assert.deepStrictEqual(bad, []);
+});
