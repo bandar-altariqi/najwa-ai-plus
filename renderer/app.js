@@ -2801,14 +2801,17 @@ const phoneRecall = new Map(); // chat id -> excerpts
 async function recallFor(chat, model) {
   if (!S.settings.recallChats || !api.chats.recall) return [];
   const small = model.provider === 'onDevice';
-  if (small && phoneRecall.has(chat.id)) return phoneRecall.get(chat.id);
+  // Local models (here, or on the computer) too: their server keeps the chat
+  // read so far, which a new system prompt would throw away.
+  const once = runsLocally(model);
+  if (once && phoneRecall.has(chat.id)) return phoneRecall.get(chat.id);
   const userTexts = chat.messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   if (!userTexts.length) return [];
   const search = api.chats.recall(userTexts.join('\n'), { excludeId: chat.id, limit: small ? 2 : 3, maxChars: small ? 600 : 1500 }).catch(() => []);
   // Never hold up a reply for long; the search keeps warming its cache.
   const found = await Promise.race([search, new Promise((r) => setTimeout(() => r(null), 1500))]);
   if (!found) return [];
-  if (small) phoneRecall.set(chat.id, found);
+  if (once) phoneRecall.set(chat.id, found);
   return found;
 }
 
@@ -2893,9 +2896,36 @@ const usesTools = (model) => !!model && !isAgent(model) && model.provider !== 'o
 const browses = (model) => S.settings.browser !== false && usesTools(model);
 
 // What the model is told about the pages read for a message.
+// Models on the user's own devices and servers: often a small context, and a
+// single slot that keeps the chat so far ready (its prompt cache).
+const OWN_MODEL_PROVIDERS = ['onDevice', 'ollama', 'openaiCompatible', 'computer'];
+const runsLocally = (model) => !!model && OWN_MODEL_PROVIDERS.includes(model.provider);
+
+// The context (tokens) of a model on a local server, as the server says
+// (llama.cpp, LM Studio, Ollama); asked once per model.
+const contextSizes = new Map(); // "provider|model" -> tokens, or null
+async function learnContextSize(model) {
+  if (!model || !['ollama', 'openaiCompatible'].includes(model.provider) || !api.ai.contextSize) return;
+  const key = `${model.provider}|${model.model}`;
+  if (contextSizes.get(key)) return;
+  const n = await Promise.race([api.ai.contextSize(model.provider, model.model).catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+  contextSizes.set(key, n > 0 ? n : null);
+}
+
+// How much of a page goes to the model. A page may take about a quarter of a
+// local model's context (about 3 characters a token), so the chat still fits;
+// 8,192 tokens is assumed when the server doesn't say.
+function linkCap(model) {
+  if (!model) return 20000;
+  if (model.provider === 'onDevice') return 4000;
+  if (!runsLocally(model)) return 20000;
+  const ctx = contextSizes.get(`${model.provider}|${model.model}`) || 8192;
+  return Math.max(2000, Math.min(20000, Math.floor(ctx * 0.25 * 3)));
+}
+
 function linkContext(links, full, model) {
-  // Small models on the phone have a short memory for the chat.
-  const cap = model && model.provider === 'onDevice' ? 4000 : 20000;
+  // Local models have a short memory for the chat (see linkCap).
+  const cap = linkCap(model);
   return links.map((l) => {
     if (l.error) return `[Najwa AI tried to open ${l.url} for the user but couldn't: ${l.error}]`;
     if (!full) return `[Earlier, Najwa AI opened ${l.url}${l.title ? ` ("${l.title}")` : ''} and gave you its text.]`;
@@ -3019,7 +3049,7 @@ async function send() {
     saveDraft('__new__', '');
   }
 
-  if (!chat.messages.length) chat.title = (text || (files.length ? files[0].name : 'Picture')).replace(/\s+/g, ' ').slice(0, 60);
+  if (!chat.messages.length) chat.title = firstWords(text || (files.length ? files[0].name : 'Picture'));
   chat.messages.push({ id: uid(), role: 'user', content: text, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), createdAt: Date.now() });
   pictures = [];
   attached = [];
@@ -3111,6 +3141,7 @@ async function runCompletion(chat, entry, resume = null) {
   updateComposer();
   renderSidebar();
 
+  await learnContextSize(model);
   if (!resume) await readLinksFor(chat, asker, msg, model);
   let history = historyFor(chat, upto, model);
   if (prefix != null) {
@@ -3245,7 +3276,12 @@ async function runCompletion(chat, entry, resume = null) {
   if (!res.ok) msg.error = `Error: ${res.error}`;
   if (res.stats) msg.stats = res.stats;
   if (msg.tools && msg.tools.length) keepUndoWithChat(chat);
-  if (res.ok && res.stopReason === 'max_tokens') msg.notice = 'The reply was cut off at the length limit. Ask it to continue, or raise "Max tokens" in Settings.';
+  if (res.ok && res.stopReason === 'max_tokens') {
+    // A local model with no reply limit set stopped because its context ran out.
+    msg.notice = runsLocally(model) && !(Number(S.settings.maxTokens) > 0)
+      ? 'The model ran out of room: this chat is now longer than the model\'s context (its memory for the conversation) can hold. Start a new chat, or give the model a bigger context on its server.'
+      : 'The reply was cut off at the length limit. Ask it to continue, or raise "Max tokens" in Settings.';
+  }
   // The model read only part of a file attached to the message it answers: say so.
   if (res.ok && !res.aborted && !msg.notice) {
     const asker = chat.messages.slice(0, chat.messages.indexOf(msg)).reverse().find((m) => m.role === 'user');
@@ -3272,7 +3308,11 @@ async function runCompletion(chat, entry, resume = null) {
     if (userMsg) autoRemember(chat, userMsg, model).catch(() => {});
   }
 
-  if (res.ok && !res.aborted && chat.titleAuto && S.settings.autoTitle && model.provider !== 'onDevice' && chat.messages.filter((m) => m.role === 'assistant').length === 1) {
+  // Not on local models: naming the chat would be a second request right
+  // after the reply, and on a server with one slot (llama.cpp's default) it
+  // replaces the chat the server keeps ready, so the next message would make
+  // it read the whole chat again. The chat keeps its first words as its name.
+  if (res.ok && !res.aborted && chat.titleAuto && S.settings.autoTitle && !runsLocally(model) && chat.messages.filter((m) => m.role === 'assistant').length === 1) {
     // An agent would run a whole agent turn just to name the chat; use another model if there is one.
     const titler = isAgent(model) ? backgroundModel(null) : model;
     if (titler) generateTitle(chat, titler);
@@ -3280,6 +3320,15 @@ async function runCompletion(chat, entry, resume = null) {
 
   // Interrupted for a new message: that goes now, like a finished reply.
   sendQueued(chat, request.interrupted ? { ok: true } : res);
+}
+
+// A chat's first name: its first message, cut at a word near 60 characters.
+function firstWords(text) {
+  const t = String(text).replace(/\s+/g, ' ').trim();
+  if (t.length <= 60) return t;
+  const cut = t.slice(0, 60);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 30 ? cut.slice(0, space) : cut).replace(/[\s,.;:–-]+$/, '')}…`;
 }
 
 async function generateTitle(chat, model = chat.model) {
@@ -4124,7 +4173,7 @@ function openSettings(tab = 'general') {
           check('Enabled', p, 'enabled'),
           shared ? h('div', { class: 'help', text: shared.length ? `Sharing: ${shared.join(', ')}` : 'No computer is sharing its models yet.' }) : null,
           'baseUrl' in p ? field('Server URL', bind(h('input', { class: 'input', value: p.baseUrl }), p, 'baseUrl')) : null,
-          id === 'ollama' ? h('label', { class: 'check' },
+          id === 'ollama' || id === 'openaiCompatible' ? h('label', { class: 'check' },
             bind(h('input', { type: 'checkbox', checked: p.think !== false }), p, 'think'),
             'Let thinking models think first (better answers; turn off for faster replies)') : null,
           'apiKey' in p ? field('API key', bind(h('input', { class: 'input', type: 'password', value: p.apiKey, placeholder: id === 'openaiCompatible' ? 'Optional' : 'Paste your key' }), p, 'apiKey', (v) => v.trim())) : null,

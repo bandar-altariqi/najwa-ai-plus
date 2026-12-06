@@ -184,6 +184,7 @@
     'Save & resend': 'حفظ وإعادة الإرسال',
     'A reply is still being written in this chat. Stop it first, or wait for it to finish.': 'لا يزال هناك رد قيد الكتابة في هذه المحادثة. أوقفه أولًا أو انتظر حتى ينتهي.',
     'The reply was cut off at the length limit. Ask it to continue, or raise "Max tokens" in Settings.': 'توقف الرد لأنه وصل للحد الأقصى للطول. اطلب منه أن يكمل، أو ارفع "الحد الأقصى للرموز" من الإعدادات.',
+    'The model ran out of room: this chat is now longer than the model\'s context (its memory for the conversation) can hold. Start a new chat, or give the model a bigger context on its server.': 'نفدت مساحة النموذج: صارت هذه المحادثة أطول مما يتسع له سياق النموذج (ذاكرته للمحادثة). ابدأ محادثة جديدة، أو امنح النموذج سياقًا أكبر على الخادم الذي يشغّله.',
     'Stopped here to answer your next message.': 'توقف هنا ليرد على رسالتك التالية.',
     'This reply was cut off several times. Tap Regenerate to ask again.': 'انقطع هذا الرد أكثر من مرة. اضغط "إعادة الإنشاء" لتسأل من جديد.',
     'This reply was cut off when the app was closed or in the background. It is finished when you come back.': 'انقطع هذا الرد لأن التطبيق أُغلق أو كان في الخلفية. سيكتمل عند رجوعك.',

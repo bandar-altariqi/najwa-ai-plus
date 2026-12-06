@@ -888,6 +888,14 @@ function registerIpc() {
     return provider.impl.listModels(cfg);
   });
 
+  // The loaded model's context (tokens) on a local server, or null.
+  ipcMain.handle('ai:contextSize', async (_e, providerId, model) => {
+    const provider = PROVIDERS[providerId];
+    if (!provider || !provider.impl.contextSize) return null;
+    const cfg = (await storage.getSettings()).providers[providerId] || {};
+    return provider.impl.contextSize(cfg, model).catch(() => null);
+  });
+
   // Streams a reply. Deltas are pushed to the renderer as 'ai:event' messages.
   ipcMain.handle('ai:chat', async (_e, req) => {
     const { requestId, provider: providerId } = req;

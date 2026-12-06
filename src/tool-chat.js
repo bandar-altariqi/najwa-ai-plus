@@ -15,7 +15,7 @@
 
 const {
   PROVIDERS, trimSlash, httpError, withSystem, textOnly, picturesOf, ollamaMessages, openaiMessages, anthropicMessages,
-  capabilitiesOf, replyWriter, readLines
+  capabilitiesOf, replyWriter, readLines, thinkOff
 } = require('./providers');
 
 // Which providers can use tools, and how their API takes them.
@@ -104,6 +104,7 @@ const openaiKind = (compatible) => ({
     if (compatible) {
       if (req.temperature != null) body.temperature = req.temperature;
       if (req.maxTokens > 0) body.max_tokens = req.maxTokens;
+      Object.assign(body, thinkOff(cfg, req));
     } else if (req.maxTokens > 0) {
       body.max_completion_tokens = req.maxTokens;
     }

@@ -219,6 +219,7 @@ contextBridge.exposeInMainWorld('balimda', {
   },
   ai: {
     models: invoke('ai:models'),
+    contextSize: invoke('ai:contextSize'),
     chat: invoke('ai:chat'),
     abort: invoke('ai:abort'),
     stopElsewhere: invoke('ai:stopElsewhere'),

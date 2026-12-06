@@ -26,6 +26,9 @@
 
 'use strict';
 
+// Models on the user's own server, whose context is often small.
+const LOCAL_PROVIDERS = ['ollama', 'openaiCompatible'];
+
 const Lease = require('./lease');
 // Why a reply is stopped, as the abort signal's reason.
 const { STOPPED } = require('./remote-server');
@@ -268,7 +271,9 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
       runIds: () => approvals.map((a) => a.runId),
       // The reply ended: `result` is what the model returned (or null), `error`
       // what went wrong. The reply is finished in the chat and synced.
-      async finish({ result = null, error = null, aborted = false, interrupted = false } = {}) {
+      // contextFull: a local model with no reply limit that stopped for length
+      // ran out of context, not out of "Max tokens".
+      async finish({ result = null, error = null, aborted = false, interrupted = false, contextFull = false } = {}) {
         clearTimeout(timer);
         clearInterval(beat);
         timer = null;
@@ -282,7 +287,7 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
           notice: interrupted
             ? `This reply was cut off on ${name()} before it finished (the phone was away too long, or sharing was turned off). Tap Regenerate to ask again.`
             : result && result.stopReason === 'max_tokens'
-              ? 'The reply was cut off at the length limit. Ask it to continue, or raise "Max tokens" in Settings.' : null,
+              ? (contextFull ? 'The model ran out of room: this chat is now longer than the model\'s context (its memory for the conversation) can hold. Start a new chat, or give the model a bigger context on its server.' : 'The reply was cut off at the length limit. Ask it to continue, or raise "Max tokens" in Settings.') : null,
           interrupted
         };
         const first = await queue(fin).catch(() => 'skipped');
@@ -349,7 +354,8 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
       // Stopped by the user: a normal ending. Stopped by anything else (no one
       // came back for it, sharing turned off): cut off, and says so.
       const cutOff = !!signal && signal.aborted && typeof signal.reason === 'string' && signal.reason !== STOPPED;
-      if (copy) await copy.finish({ result, error, aborted: stopped, interrupted: cutOff });
+      const contextFull = LOCAL_PROVIDERS.includes(msg.provider) && !(msg.req && Number(msg.req.maxTokens) > 0);
+      if (copy) await copy.finish({ result, error, aborted: stopped, interrupted: cutOff, contextFull });
     }
   }
 

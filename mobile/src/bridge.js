@@ -481,6 +481,13 @@ window.balimda = {
       const cfg = (await (await ready).getSettings()).providers[providerId] || {};
       return provider.impl.listModels(cfg);
     },
+    // The loaded model's context (tokens) on a local server, or null.
+    async contextSize(providerId, model) {
+      const provider = providers[providerId];
+      if (!provider || !provider.impl.contextSize) return null;
+      const cfg = (await (await ready).getSettings()).providers[providerId] || {};
+      return provider.impl.contextSize(cfg, model).catch(() => null);
+    },
     async chat(req) {
       const provider = providers[req.provider];
       if (!provider) return { ok: false, error: `Unknown provider: ${req.provider}` };
