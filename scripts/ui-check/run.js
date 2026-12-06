@@ -184,6 +184,13 @@ const srv = http.createServer((req, res) => {
   await page.waitForFunction(() => attached.length > 0 || /isn't|Couldn't/.test(document.getElementById('toast').textContent), null, { timeout: 15000 }).catch(() => {});
   const pdfAttached = await page.evaluate(() => ({ text: attached[0] && attached[0].text, chip: !!document.querySelector('.file-chip'), toast: document.getElementById('toast').textContent }));
   out(`a PDF is attached as its text (${JSON.stringify(pdfAttached)})`, pdfAttached.text === 'Supplier Compliance Statement' && pdfAttached.chip);
+  // What's about to be sent lines up with the message box, inside the composer.
+  const row = await page.evaluate(() => {
+    const a = document.getElementById('attachments').getBoundingClientRect();
+    const b = document.querySelector('.composer-box').getBoundingClientRect();
+    return { rowLeft: Math.round(a.left), boxLeft: Math.round(b.left), rowRight: Math.round(a.right), boxRight: Math.round(b.right) };
+  });
+  out(`the attachments line up with the message box (${JSON.stringify(row)})`, row.rowLeft === row.boxLeft && row.rowRight === row.boxRight);
   await page.evaluate(() => { attached = []; drawPictures(); });
   // …and a long message pops up as a rounded box, not a circle
   const shape = await page.evaluate(async () => {

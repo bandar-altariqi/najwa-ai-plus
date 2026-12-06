@@ -519,7 +519,9 @@ details.thinking summary { cursor: pointer; }
 .queued-label { display: block; font-size: 11px; color: var(--text-dim); }
 .queued-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queued-remove { flex: none; font-size: 18px; line-height: 1; }
-.attachments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+/* What's about to be sent: lined up with the message box above it, with room
+   for each picture's × at its corner. */
+.attachments { max-width: 768px; margin: 0 auto 8px; padding: 8px 8px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .attachments[hidden] { display: none; }
 .attachment { position: relative; }
 .attachment img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
