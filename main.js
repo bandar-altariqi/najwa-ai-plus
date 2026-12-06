@@ -21,7 +21,7 @@ const { linkKey } = require('./src/remote');
 const { startRemoteServer, localAddresses } = require('./src/remote-server');
 const { createVoice } = require('./src/voice-desktop');
 const { readLink } = require('./src/link-reader');
-const { chatWithTools, combineTools, TOOL_KINDS } = require('./src/tool-chat');
+const { chatWithTools, combineTools, fitToContext, TOOL_KINDS } = require('./src/tool-chat');
 const { connectorHub, connectorsNote, capabilitiesNote, urlOf } = require('./src/connectors');
 const { connectorInstaller } = require('./src/connector-installer');
 const { checkForUpdate } = require('./src/updates');
@@ -526,6 +526,7 @@ async function runChatInner(providerId, req, onDelta, signal, onInfo) {
       // No project folder: say how to get what these tools can't do.
       if (!agentSpec) system = capabilitiesNote(system, 'computer', { canAdd: !!req.connectors });
       tools = combineTools(sets);
+      await fitToContext(tools, { providerId, impl: provider.impl, cfg, model: request.model, messages: request.messages, system });
       if (tools.defs.length) {
         const result = await chatWithTools({ kind: TOOL_KINDS[providerId], cfg, req: { ...request, system }, onDelta, signal, onInfo, tools });
         if (!result.fallback) return result;

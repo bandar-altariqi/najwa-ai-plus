@@ -105,3 +105,45 @@ test('local models: no AI naming, earlier chats searched once, a full context sa
   assert.strictEqual(firstWords('Short one'), 'Short one');
   assert.strictEqual(firstWords('Summarize this Wikipedia article about the history of the Arabian Peninsula please'), 'Summarize this Wikipedia article about the history of the…');
 });
+
+test('what the tools find in one reply is kept to what a local model\'s context holds', async () => {
+  const { compactResults, fitToContext } = require('../src/tool-chat');
+  const tools = { defs: [{ name: 'search', description: 'Search the web', parameters: {} }], contextBudget: 300000 };
+  const impl = { contextSize: async () => 8192 };
+  const room = await fitToContext(tools, { providerId: 'openaiCompatible', impl, cfg: {}, model: 'qwen', messages: [{ role: 'user', content: 'Give things to do in LA.' }], system: 'You are helpful.' });
+  assert.ok(room > 3000 && room < 18432, room);
+  // Cloud models keep their own room.
+  const cloud = { defs: tools.defs, contextBudget: 300000 };
+  assert.strictEqual(await fitToContext(cloud, { providerId: 'anthropic', impl, cfg: {}, model: 'c', messages: [], system: '' }), null);
+  assert.strictEqual(cloud.contextBudget, 300000);
+  // Unknown context: 8,192 assumed.
+  const quiet = { defs: tools.defs };
+  assert.ok(await fitToContext(quiet, { providerId: 'ollama', impl: { contextSize: async () => null }, cfg: {}, model: 'q', messages: [], system: '' }) > 0);
+
+  // Four big results (pages from the web): all fit in the budget afterwards,
+  // the older ones shortened and the newest cut to the room left.
+  const page = (n) => `page ${n} `.repeat(1200);
+  const extra = [1, 2, 3, 4].map((n) => ({ role: 'tool', tool_call_id: `c${n}`, content: page(n) }));
+  compactResults(extra, room);
+  const total = extra.reduce((n, m) => n + m.content.length, 0);
+  assert.ok(total <= room + 200, `${total} > ${room}`);
+  assert.match(extra[0].content, /^\[Older result, shortened/);
+  assert.match(extra[3].content, /^page 4 /);
+  // Big budgets (cloud) leave the newest few whole, as before.
+  const big = [1, 2, 3].map((n) => ({ role: 'tool', content: page(n) }));
+  compactResults(big, 300000);
+  assert.ok(big.every((m, i) => m.content === page(i + 1)));
+  // Both the computer and the phone use it.
+  assert.match(read('main.js'), /await fitToContext\(tools, \{ providerId, impl: provider\.impl/);
+  assert.match(read('mobile/src/bridge.js'), /await fitToContext\(tools, \{ providerId: req\.provider/);
+});
+
+test('a server\'s "longer than the context" error is said plainly', async () => {
+  const { httpErrorFrom } = require('../src/providers');
+  const err = httpErrorFrom(400, JSON.stringify({ error: { code: 400, message: 'request (12196 tokens) exceeds the available context size (8192 tokens), try increasing it', type: 'exceed_context_size_error' } }));
+  assert.strictEqual(err.contextFull, true);
+  assert.match(err.message, /^The model ran out of room: .* \(12,196 tokens, and it holds 8,192\)\. Start a new chat/);
+  assert.doesNotMatch(err.message, /tool|function/i, 'not taken for "this model can\'t use tools"');
+  assert.match(httpErrorFrom(400, '{"error":{"message":"This model\'s maximum context length is 128000 tokens."}}').message, /ran out of room/);
+  assert.match(httpErrorFrom(400, '{"error":{"message":"bad tool schema"}}').message, /^HTTP 400: bad tool schema/);
+});

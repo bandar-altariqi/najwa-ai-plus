@@ -38,7 +38,21 @@ function httpErrorFrom(status, body) {
   } catch {
     // not JSON: the text itself
   }
+  const full = contextFull(String(detail));
+  if (full) return full;
   return new Error(`HTTP ${status}${detail ? `: ${String(detail).slice(0, 500)}` : ''}`);
+}
+
+// A server saying the request is longer than the model's context (llama.cpp:
+// "request (12196 tokens) exceeds the available context size (8192 tokens)";
+// OpenAI-style "maximum context length is…"), said plainly. null otherwise.
+function contextFull(detail) {
+  if (!/exceeds the available context size|maximum context length|context length exceeded|context_length_exceeded|context window|context overflow/i.test(detail)) return null;
+  const n = (detail.match(/\d[\d,]*/g) || []).map((x) => Number(x.replace(/,/g, ''))).filter((x) => x > 0);
+  const sizes = n.length >= 2 ? ` (${n[0].toLocaleString('en-US')} tokens, and it holds ${n[1].toLocaleString('en-US')})` : '';
+  const err = new Error(`The model ran out of room: this chat, with what was looked up for this reply, is longer than the model's context${sizes}. Start a new chat, or give the model a bigger context on its server.`);
+  err.contextFull = true;
+  return err;
 }
 
 // Read a fetch body line by line. Uses getReader() so it works in Node,
@@ -951,5 +965,5 @@ function normalizeMessages(messages) {
 module.exports = {
   PROVIDERS, hermesProvider, openaiLike, normalizeMessages, ANTHROPIC_DEFAULT_MODELS, readLines, readSse,
   // For tool use (src/tool-chat.js).
-  trimSlash, httpError, withSystem, thinkOff, textOnly, picturesOf, ollamaMessages, openaiMessages, anthropicMessages, capabilitiesOf, replyWriter
+  trimSlash, httpError, httpErrorFrom, contextFull, withSystem, thinkOff, textOnly, picturesOf, ollamaMessages, openaiMessages, anthropicMessages, capabilitiesOf, replyWriter
 };

@@ -27,7 +27,7 @@ class ToolsUnsupported extends Error {}
 // A server that refuses tools says so with a 400 that mentions them.
 async function toolsError(res) {
   const err = await httpError(res);
-  return res.status === 400 && /tool|function/i.test(err.message) ? new ToolsUnsupported(err.message) : err;
+  return res.status === 400 && !err.contextFull && /tool|function/i.test(err.message) ? new ToolsUnsupported(err.message) : err;
 }
 
 const abortError = () => {
@@ -305,16 +305,44 @@ function compactResults(extra, budget, keep = 6) {
   let total = holders.reduce((n, x) => n + x.get().length, 0);
   if (total <= budget) return 0;
   let trimmed = 0;
-  for (const x of holders.slice(0, Math.max(0, holders.length - keep))) {
+  const shorten = (x) => {
     const text = x.get();
-    if (text.length <= 600 || text.startsWith('[Older result, shortened')) continue;
+    if (text.length <= 600 || text.startsWith('[Older result, shortened')) return false;
     const short = `[Older result, shortened to save room. Run the tool again if you need it all.]\n${text.slice(0, 500)}…`;
     x.set(short);
     total -= text.length - short.length;
     trimmed++;
-    if (total <= budget) break;
+    return total <= budget;
+  };
+  for (const x of holders.slice(0, Math.max(0, holders.length - keep))) if (shorten(x)) return trimmed;
+  // A small budget (a local model's context): the newer ones too, all but the
+  // newest, and then the newest is cut to what room is left.
+  for (const x of holders.slice(Math.max(0, holders.length - keep), -1)) if (shorten(x)) return trimmed;
+  const last = holders[holders.length - 1];
+  if (total > budget && last) {
+    const text = last.get();
+    const room = Math.max(1000, text.length - (total - budget));
+    if (room < text.length) {
+      last.set(`${text.slice(0, room)}\n[…cut here to fit the model's context]`);
+      trimmed++;
+    }
   }
   return trimmed;
+}
+
+// A model on a local server often has a small context (8,192 tokens is
+// common): what the tools find in a reply is kept to what fits after the chat
+// itself and the tools' descriptions, at about 3 characters a token, with a
+// quarter of the context left for the answer. The server says the context
+// (contextSize); 8,192 is assumed when it doesn't.
+const LOCAL_SERVERS = ['ollama', 'openaiCompatible'];
+async function fitToContext(tools, { providerId, impl, cfg, model, messages, system }) {
+  if (!tools || !tools.defs.length || !LOCAL_SERVERS.includes(providerId)) return null;
+  const ctx = (impl && impl.contextSize && await impl.contextSize(cfg, model).catch(() => null)) || 8192;
+  const used = JSON.stringify(messages || []).length + String(system || '').length + JSON.stringify(tools.defs).length;
+  const room = Math.max(3000, Math.floor(ctx * 0.75 * 3) - used);
+  tools.contextBudget = Math.min(tools.contextBudget || Infinity, room);
+  return tools.contextBudget;
 }
 
 async function toolLoop({ k, cfg, req, w, extra, inbox, working, signal, onInfo, tools }) {
@@ -419,4 +447,4 @@ function combineTools(sets) {
   };
 }
 
-module.exports = { chatWithTools, combineTools, compactResults, TOOL_KINDS, MAX_STEPS };
+module.exports = { chatWithTools, combineTools, compactResults, fitToContext, TOOL_KINDS, MAX_STEPS };
