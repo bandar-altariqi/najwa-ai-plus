@@ -45,7 +45,8 @@ function fakeMac({ arch = 'arm64', dmg = 'new app', shaOf = dmg } = {}) {
 cp "${release}/$(basename "$url")" "$out"`);
   sh('osascript', `[ "$1" = "-l" ] || { echo "quit $*" >> "${log}"; exit 0; }
 node -e 'const m = JSON.parse(process.argv[1]); const k = process.argv[2]; process.stdout.write(String(k === "version" ? m.version : ((m.files[k] || {}).sha256 || "")))' "$5" "$6"`);
-  sh('shasum', 'sha256sum "$3"');
+  // (Not sha256sum: Macs don't have it, and the tests also run on one.)
+  sh('shasum', `node -e 'const f = process.argv[1]; process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(f)).digest("hex") + "  " + f + "\\n")' "$3"`);
   sh('pgrep', 'exit 1');
   sh('hdiutil', `if [ "$1" = "attach" ]; then mnt=""; img=""; while [ $# -gt 0 ]; do case "$1" in -mountpoint) mnt="$2"; shift;; *.dmg) img="$1";; esac; shift; done
 mkdir -p "$mnt/Najwa AI Plus.app/Contents"; cp "$img" "$mnt/Najwa AI Plus.app/Contents/what"; fi; exit 0`);
