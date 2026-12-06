@@ -107,11 +107,13 @@ test('local models: no AI naming, earlier chats searched once, a full context sa
 });
 
 test('what the tools find in one reply is kept to what a local model\'s context holds', async () => {
-  const { compactResults, fitToContext } = require('../src/tool-chat');
+  const { compactResults, fitToContext, estimateTokens } = require('../src/tool-chat');
   const tools = { defs: [{ name: 'search', description: 'Search the web', parameters: {} }], contextBudget: 300000 };
   const impl = { contextSize: async () => 8192 };
   const room = await fitToContext(tools, { providerId: 'openaiCompatible', impl, cfg: {}, model: 'qwen', messages: [{ role: 'user', content: 'Give things to do in LA.' }], system: 'You are helpful.' });
-  assert.ok(room > 3000 && room < 18432, room);
+  // In estimated tokens: what's left of 8,192 after 3,000 for the answer and the chat.
+  assert.ok(room > 4000 && room < 5192, room);
+  assert.strictEqual(tools.contextMeasure, estimateTokens);
   // Cloud models keep their own room.
   const cloud = { defs: tools.defs, contextBudget: 300000 };
   assert.strictEqual(await fitToContext(cloud, { providerId: 'anthropic', impl, cfg: {}, model: 'c', messages: [], system: '' }), null);
@@ -124,8 +126,8 @@ test('what the tools find in one reply is kept to what a local model\'s context 
   // the older ones shortened and the newest cut to the room left.
   const page = (n) => `page ${n} `.repeat(1200);
   const extra = [1, 2, 3, 4].map((n) => ({ role: 'tool', tool_call_id: `c${n}`, content: page(n) }));
-  compactResults(extra, room);
-  const total = extra.reduce((n, m) => n + m.content.length, 0);
+  compactResults(extra, room, 6, estimateTokens);
+  const total = estimateTokens(JSON.stringify(extra));
   assert.ok(total <= room + 200, `${total} > ${room}`);
   assert.match(extra[0].content, /^\[Older result, shortened/);
   assert.match(extra[3].content, /^page 4 /);
@@ -158,15 +160,47 @@ test('the report\'s run (16,384 tokens, 2 searches, 2 pages, thinking between) l
   const extra = [];
   const steps = [['web_search', 4000], ['web_search', 4000], ['open_page', 20000], ['open_page', 20000]];
   steps.forEach(([name, size], i) => {
-    compactResults(extra, tools.contextBudget);
+    compactResults(extra, tools.contextBudget, 6, tools.contextMeasure);
     extra.push({ role: 'assistant', content: null, reasoning_content: 'thinking about LA… '.repeat(100), tool_calls: [{ id: `c${i}`, type: 'function', function: { name, arguments: '{"q":"LA events December"}' } }] });
     extra.push({ role: 'tool', tool_call_id: `c${i}`, content: 'x'.repeat(size) });
   });
-  compactResults(extra, tools.contextBudget);
-  const request = JSON.stringify(messages).length + system.length + JSON.stringify(tools.defs).length + JSON.stringify(extra).length;
-  // At 3 characters a token, at least 30% of the context is left to think and answer.
-  assert.ok(request / 3 <= ctx * 0.7 + 50, `request ≈ ${Math.round(request / 3)} tokens of ${ctx}`);
+  compactResults(extra, tools.contextBudget, 6, tools.contextMeasure);
+  const { estimateTokens } = require('../src/tool-chat');
+  const request = estimateTokens(JSON.stringify(messages)) + estimateTokens(system) + estimateTokens(JSON.stringify(tools.defs)) + estimateTokens(JSON.stringify(extra));
+  // At least 30% of the context is left to think and answer.
+  assert.ok(request <= ctx * 0.7 + 50, `request ≈ ${request} tokens of ${ctx}`);
   // Only the newest turn keeps its thinking, and the newest page is still there (cut).
   assert.strictEqual(extra.filter((m) => m.reasoning_content).length, 1);
   assert.match(extra[extra.length - 1].content, /^x+/);
+});
+
+test('tokens are counted for the script: Arabic pages are denser, and a full chat gets no room', async () => {
+  const { compactResults, fitToContext, estimateTokens } = require('../src/tool-chat');
+  // Latin about 3 characters a token, Arabic 2, Chinese 1.
+  assert.strictEqual(estimateTokens('a'.repeat(300)), 100);
+  assert.strictEqual(estimateTokens('م'.repeat(300)), 150);
+  assert.strictEqual(estimateTokens('你'.repeat(300)), 300);
+
+  // Arabic search results and pages, 8,192 tokens: they still fit, with room to answer.
+  const ctx = 8192;
+  const messages = [{ role: 'user', content: 'ما هي أفضل الأماكن في لوس أنجلوس؟' }];
+  const tools = { defs: [{ name: 'web_search', description: 'Search the web', parameters: {} }] };
+  await fitToContext(tools, { providerId: 'ollama', impl: { contextSize: async () => ctx }, cfg: {}, model: 'qwen', messages, system: 'أنت نجوى.' });
+  const extra = [];
+  for (let i = 0; i < 4; i++) {
+    compactResults(extra, tools.contextBudget, 6, tools.contextMeasure);
+    extra.push({ role: 'assistant', content: null, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'web_search', arguments: '{}' } }] });
+    extra.push({ role: 'tool', tool_call_id: `c${i}`, content: 'نص عربي من الصفحة '.repeat(800) });
+  }
+  compactResults(extra, tools.contextBudget, 6, tools.contextMeasure);
+  const request = estimateTokens(JSON.stringify(messages)) + estimateTokens('أنت نجوى.') + estimateTokens(JSON.stringify(tools.defs)) + estimateTokens(JSON.stringify(extra));
+  assert.ok(request <= ctx - 3000 + 400, `request ≈ ${request} tokens of ${ctx}`);
+
+  // A chat that already fills the context: no room is made up for tool results.
+  const long = { defs: tools.defs };
+  const room = await fitToContext(long, { providerId: 'ollama', impl: { contextSize: async () => ctx }, cfg: {}, model: 'qwen', messages: [{ role: 'user', content: 'word '.repeat(20000) }], system: '' });
+  assert.strictEqual(room, 0);
+  const one = [{ role: 'tool', content: 'y'.repeat(30000) }];
+  compactResults(one, room, 6, estimateTokens);
+  assert.ok(one[0].content.length < 1100, 'only its start is kept');
 });
