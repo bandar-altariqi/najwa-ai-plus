@@ -67,7 +67,7 @@ test('the Mac installer: checks the download, replaces the app, takes the mark o
   fs.writeFileSync(path.join(mac.target, 'Contents', 'what'), 'old app');
   const r = mac.run();
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /Najwa AI Plus 1\.0\.48 is installed/);
+  assert.match(r.stdout, /Najwa AI Plus 1\.0\.48 is installed/, r.stderr);
   assert.strictEqual(fs.readFileSync(path.join(mac.target, 'Contents', 'what'), 'utf8'), 'Apple Silicon build');
   assert.ok(!fs.existsSync(`${mac.target}.old`));
   assert.match(mac.log(), new RegExp(`xattr -dr com\\.apple\\.quarantine ${mac.target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
@@ -85,6 +85,8 @@ test('a download that doesn\'t match the release isn\'t installed, and the old a
   const r = mac.run();
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stderr, /doesn't match the release/);
+  // The failure is reported as one (not hidden by the cleanup at exit).
+  assert.notStrictEqual(r.status, 0);
   assert.strictEqual(fs.readFileSync(path.join(mac.target, 'Contents', 'what'), 'utf8'), 'old app');
   assert.doesNotMatch(mac.log(), /open /);
 });

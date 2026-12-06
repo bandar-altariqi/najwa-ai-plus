@@ -28,9 +28,14 @@ esac
 
 WORK="$(mktemp -d)"
 MNT="$WORK/mnt"
+# Keeps the script's own exit status: the bash that comes with macOS (3.2)
+# otherwise ends with the status of cleanup's last command, so a failed
+# install would look like it worked.
 cleanup() {
+  local status=$?
   hdiutil detach "$MNT" -quiet >/dev/null 2>&1 || true
   rm -rf "$WORK"
+  exit "$status"
 }
 trap cleanup EXIT
 
