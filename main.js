@@ -235,6 +235,7 @@ let replies = null;       // reply bookkeeping (src/reply-hub.js)
 let remoteKey = null;     // { syncKey, key }
 let remoteError = null;
 let shareWanted = false;  // settings.shareWithPhone, as last read
+let publishedKey = null;  // the sync key this computer last announced itself with
 
 // Keeping the computer awake for the phone. An idle computer goes to sleep
 // however busy it is answering the phone (only the keyboard and mouse count),
@@ -658,7 +659,8 @@ async function doUpdateRemote() {
     const id = await computerId();
     const known = (settings.computers || {})[id];
     if (remote) {
-      await storage.publishComputer(id, { id, name: computerName(), addrs: localAddresses(), port: remote.port, enabled: true });
+      // The tag says which sync key it uses (phones skip other keys' computers).
+      await storage.publishComputer(id, { id, name: computerName(), addrs: localAddresses(), port: remote.port, enabled: true, tag: await sync.computerTag() });
     } else if (known && known.enabled) {
       await storage.publishComputer(id, { ...known, enabled: false });
     }
@@ -1041,10 +1043,17 @@ app.whenReady().then(async () => {
       }
       send('sync:event', evt);
       // Sync was just set up or removed: start or stop sharing with the phone.
-      if (evt.type === 'status' && !remoteError && !!remote !== !!(sync.linkKey() && shareWanted)) updateRemote();
+      // Set up again with a new passphrase: announce this computer again, with
+      // the new key's tag (phones skip the old one).
+      if (evt.type === 'status') {
+        const keyChanged = sync.linkKey() !== publishedKey;
+        publishedKey = sync.linkKey();
+        if (keyChanged || (!remoteError && !!remote !== !!(sync.linkKey() && shareWanted))) updateRemote();
+      }
     }
   });
   await sync.load();
+  publishedKey = sync.linkKey();
   replies = createReplyHub({
     storage,
     name: computerName,

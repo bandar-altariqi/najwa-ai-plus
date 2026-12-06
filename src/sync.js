@@ -662,6 +662,24 @@ function mergeMemory(base, mine, theirs) {
   return out.join('\n');
 }
 
+// The computers that share their models with the phone (settings.computers)
+// each say which sync key they were published with, as a tag derived from it
+// (it doesn't reveal the key). A computer can only be reached with the key it
+// uses, so entries with another tag (from before sync was set up again with a
+// new passphrase, or from an older version) are left out wherever the shared
+// settings are read: merging never brings them back.
+async function computerTag(syncKey) {
+  const digest = await subtle().digest('SHA-256', utf8.encode(`najwa-computer:${syncKey}`));
+  return [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function keepComputers(data, tag) {
+  if (!data || !data.computers) return data;
+  const kept = Object.entries(data.computers).filter(([, c]) => c && c.tag === tag);
+  if (kept.length === Object.keys(data.computers).length) return data;
+  return { ...data, computers: Object.fromEntries(kept) };
+}
+
 // Shared settings changed on both devices: memory is merged line by line,
 // the other settings come from whichever side changed last.
 function mergeShared(base, mine, theirs) {
@@ -863,6 +881,11 @@ class Sync {
   // key from. Null when sync isn't set up.
   linkKey() {
     return this.config ? this.config.key : null;
+  }
+
+  // What a computer puts in its entry in settings.computers (see computerTag).
+  computerTag() {
+    return this.config ? computerTag(this.config.key) : Promise.resolve(null);
   }
 
   // After a wrong passphrase, for a few minutes: the destination that could be
@@ -1100,6 +1123,15 @@ class Sync {
     if (!head) throw gone('The synced data is gone. Set up sync again.');
     const tomb = await storage.getTombstones();
     const shared = await storage.getSharedSettings();
+    // Computers published with another sync key can't be reached: dropped
+    // here (without counting as a change to sync), and from what's pulled.
+    const tag = await computerTag(this.config.key);
+    const ours = (data) => keepComputers(data, tag);
+    if (ours(shared.data) !== shared.data) {
+      shared.data = ours(shared.data);
+      await storage.applySharedSettings(shared.data, shared.modifiedAt);
+      this.onEvent({ type: 'changed', chats: [], deleted: [], settings: true });
+    }
     if (head === this.state.head && !this.hasLocalChanges() && !Object.keys(tomb).length && shared.modifiedAt === this.state.shared) {
       this.state.lastSync = Date.now();
       return;
@@ -1224,7 +1256,7 @@ class Sync {
     };
     if (localChanged && remoteChanged && rs.m !== shared.modifiedAt) {
       const rsText = await snap.readShared();
-      const theirs = rsText ? { modifiedAt: rs.m, data: await unseal(key, rsText) } : null;
+      const theirs = rsText ? { modifiedAt: rs.m, data: ours(await unseal(key, rsText)) } : null;
       const merged = theirs ? mergeShared(this.state.sharedMemory, shared, theirs) : shared.data;
       const same = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
         .every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
@@ -1245,7 +1277,7 @@ class Sync {
     } else if (rs && rs.m > shared.modifiedAt) {
       const rsText = await snap.readShared();
       if (rsText) {
-        const data = await unseal(key, rsText);
+        const data = ours(await unseal(key, rsText));
         await storage.applySharedSettings(data, rs.m);
         synced = { m: rs.m, memory: data.memory };
         settingsChanged = true;
@@ -1296,4 +1328,4 @@ class Sync {
   }
 }
 
-module.exports = { Sync, SyncError, GitHub, GitHubRemote, DriveRemote, mergeChats, mergeMemory, toBase64, fromBase64, parseRepo, seal, unseal, importKey, deriveKeyBytes };
+module.exports = { Sync, SyncError, computerTag, keepComputers, GitHub, GitHubRemote, DriveRemote, mergeChats, mergeMemory, toBase64, fromBase64, parseRepo, seal, unseal, importKey, deriveKeyBytes };

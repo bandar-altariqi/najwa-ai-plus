@@ -111,7 +111,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
 
   async function key() {
     const syncKey = await getKey();
-    if (!syncKey) throw new RemoteError('Set up sync on this phone first. It\'s how Najwa AI finds your computer and keeps the connection private.');
+    if (!syncKey) throw new RemoteError('Set up sync on this phone first. It\'s how Najwa AI Plus finds your computer and keeps the connection private.');
     if (!keyCache || keyCache.syncKey !== syncKey) keyCache = { syncKey, key: await linkKey(syncKey) };
     return keyCache.key;
   }
@@ -119,7 +119,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   async function computers() {
     const list = Object.values((await getComputers()) || {}).filter((c) => c && c.enabled && Array.isArray(c.addrs) && c.addrs.length);
     if (!list.length) {
-      throw new RemoteError('No computer is sharing its models yet. In Najwa AI on your computer, open Settings → Models & providers and turn on "Let my phone use this computer\'s models".');
+      throw new RemoteError('No computer is sharing its models yet. In Najwa AI Plus on your computer, open Settings → Models & providers and turn on "Let my phone use this computer\'s models".');
     }
     return list;
   }
@@ -213,7 +213,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
     } catch {
       found.delete(computer.id);
       if (forbidden) throw new RemoteError(`${computer.name} didn't accept this phone. Make sure both use the same sync account and passphrase.`);
-      throw new RemoteError(`Couldn't reach ${computer.name}. Check that it's on with Najwa AI open, and that your phone is on the same Wi-Fi (or both are on Tailscale).`);
+      throw new RemoteError(`Couldn't reach ${computer.name}. Check that it's on with Najwa AI Plus open, and that your phone is on the same Wi-Fi (or both are on Tailscale).`);
     }
   }
 
@@ -243,7 +243,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   async function streamChat(_cfg, req, onDelta, signal, onInfo = () => {}) {
     if (!models.has(req.model)) await listModels().catch(() => {});
     const target = models.get(req.model);
-    if (!target) throw new RemoteError(`${req.model} isn't available right now. Check that the computer is on with Najwa AI open.`);
+    if (!target) throw new RemoteError(`${req.model} isn't available right now. Check that the computer is on with Najwa AI Plus open.`);
     const name = target.computer.name;
     // The reply is a job on the computer: if the connection drops, it carries
     // on there, and the phone picks it up again from the part it got to.
@@ -344,7 +344,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
             if (signal && signal.aborted) throw err;
             if (err.code === 'gone') {
               if (kept) throw leftThere();
-              throw new RemoteError(`${name} no longer has this reply (Najwa AI was restarted there, or the connection was lost for too long). The reply so far is kept: tap Regenerate to try again.`);
+              throw new RemoteError(`${name} no longer has this reply (Najwa AI Plus was restarted there, or the connection was lost for too long). The reply so far is kept: tap Regenerate to try again.`);
             }
             if (err.fromComputer) throw err;
             last = err;
@@ -357,7 +357,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
         onInfo({ kind: 'status', text: '' });
       }
       if (kept) throw leftThere();
-      throw new RemoteError(`Couldn't reconnect to ${name} to finish the reply (${last.message}). Check that it's on with Najwa AI open and on the same Wi-Fi. The reply so far is kept: tap Regenerate to try again.`);
+      throw new RemoteError(`Couldn't reconnect to ${name} to finish the reply (${last.message}). Check that it's on with Najwa AI Plus open and on the same Wi-Fi. The reply so far is kept: tap Regenerate to try again.`);
     }
   }
 

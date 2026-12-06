@@ -732,7 +732,7 @@ function modelNote(chat, model) {
     const wanted = mine || chat.model;
     if (!wanted) return '';
     if (wanted.provider === 'onDevice') return `${displayModel(wanted.model)} isn't on this phone any more. Download it again in Settings → Models & providers, or pick another model at the top.`;
-    if (wanted.provider === 'computer') return `${displayModel(wanted.model)} isn't available right now. Check that the computer is on with Najwa AI open and on the same Wi-Fi, or pick another model at the top.`;
+    if (wanted.provider === 'computer') return `${displayModel(wanted.model)} isn't available right now. Check that the computer is on with Najwa AI Plus open and on the same Wi-Fi, or pick another model at the top.`;
     return `${displayModel(wanted.model)} isn't available right now. Check that ${providerLabel(wanted.provider)} is running, or pick another model at the top.`;
   }
   // Following the last reply to the computer that wrote it.
@@ -4074,7 +4074,7 @@ function openSettings(tab = 'general') {
         ? 'Chat with your Hermes Agent. Easiest: set up Hermes in Najwa AI on your computer and pick "hermes-agent" under "On your computer" here, so Hermes stays private on the computer. To connect this phone directly instead, in ~/.hermes/.env set API_SERVER_ENABLED=true, API_SERVER_KEY and API_SERVER_HOST=0.0.0.0, run "hermes gateway", then enter http://<computer IP>:8642/v1 and the key here.'
         : 'Chat with your Hermes Agent (Nous Research). In ~/.hermes/.env set API_SERVER_ENABLED=true and API_SERVER_KEY=<a long secret>, run "hermes gateway", then enter the key here. Hermes runs its tools on its own machine; Najwa AI shows each step and asks you before anything risky. Your phone can use it too through "Let my phone use this computer\'s models".';
       Object.assign(help, {
-        computer: 'Chat with the models on your computer (Ollama, LM Studio, and Claude or OpenAI with the computer\'s API keys) while the computer does the work. In Najwa AI on the computer, turn on "Let my phone use this computer\'s models" in Settings → Models & providers. Both need sync set up with the same passphrase; that\'s how they find each other and keep the connection private. Works on the same Wi-Fi, or anywhere when both are on Tailscale.',
+        computer: 'Chat with the models on your computer (Ollama, LM Studio, and Claude or OpenAI with the computer\'s API keys) while the computer does the work. In Najwa AI Plus on the computer, turn on "Let my phone use this computer\'s models" in Settings → Models & providers. Both need sync set up with the same passphrase; that\'s how they find each other and keep the connection private. Works on the same Wi-Fi, or anywhere when both are on Tailscale.',
         anthropic: 'Claude models. Create an API key at console.anthropic.com.',
         openai: 'OpenAI models. Create an API key at platform.openai.com.',
         deepseek: 'DeepSeek models. Create an API key at platform.deepseek.com.'

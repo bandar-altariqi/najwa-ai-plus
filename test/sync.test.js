@@ -426,7 +426,7 @@ for (const [kind, makeBackend] of Object.entries(BACKENDS)) {
     const phone = await device(backend, 'phone');
     await phone.connect();
 
-    await pc.storage.publishComputer('desk', { id: 'desk', name: 'Desk', addrs: ['192.168.1.23'], port: 47811, enabled: true });
+    await pc.storage.publishComputer('desk', { id: 'desk', name: 'Desk', addrs: ['192.168.1.23'], port: 47811, enabled: true, tag: await pc.sync.computerTag() });
     await new Promise((r) => setTimeout(r, 5));
     const settings = await phone.storage.getSettings();
     settings.memory = '- Likes kabsa';
@@ -443,6 +443,36 @@ for (const [kind, makeBackend] of Object.entries(BACKENDS)) {
     assert.strictEqual(pc.sync.linkKey(), phone.sync.linkKey(), 'both devices derive the same link key');
   });
 
+  test(`${kind}: a computer from before sync was set up again with a new passphrase is forgotten`, async () => {
+    const backend = makeBackend();
+    const pc = await device(backend, 'pc');
+    await pc.connect();
+    const phone = await device(backend, 'phone');
+    await phone.connect();
+    await pc.storage.publishComputer('old', { id: 'old', name: 'BandarPC', addrs: ['192.168.1.9'], port: 47811, enabled: true, tag: await pc.sync.computerTag() });
+    // And one from a version that didn't tag its computers.
+    await pc.storage.publishComputer('untagged', { id: 'untagged', name: 'Older', addrs: ['192.168.1.8'], port: 47811, enabled: true });
+    await pc.sync.run();
+    await phone.sync.run();
+    assert.deepStrictEqual(Object.keys((await phone.storage.getSettings()).computers), ['old']);
+
+    // The phone starts sync over with a new passphrase: the old computer
+    // can't be reached with it, so it's gone, and stays gone.
+    await phone.sync.disconnect();
+    const held = phone.connect('a brand new passphrase');
+    await assert.rejects(held, /passphrase/i);
+    await phone.connect('a brand new passphrase', { startOver: true });
+    assert.deepStrictEqual((await phone.storage.getSettings()).computers, {});
+    // The computer, set up again with the new passphrase, announces itself again.
+    await pc.sync.disconnect();
+    await pc.connect('a brand new passphrase');
+    await pc.storage.publishComputer('old', { id: 'old', name: 'BandarPC', addrs: ['192.168.1.9'], port: 47811, enabled: true, tag: await pc.sync.computerTag() });
+    await pc.sync.run();
+    await phone.sync.run();
+    assert.deepStrictEqual(Object.keys((await phone.storage.getSettings()).computers), ['old']);
+    assert.notStrictEqual((await phone.storage.getSettings()).computers.old.tag, undefined);
+  });
+
   test(`${kind}: a settings change made while a sync is running goes up in the next one`, async () => {
     const backend = makeBackend();
     const pc = await device(backend, 'pc');
@@ -450,7 +480,7 @@ for (const [kind, makeBackend] of Object.entries(BACKENDS)) {
     await pc.storage.createChat({ title: 'Busy' });
     const running = pc.sync.run();
     await new Promise((r) => setTimeout(r, 1));
-    await pc.storage.publishComputer('desk', { id: 'desk', name: 'Desk', addrs: ['192.168.1.23'], port: 47811, enabled: true });
+    await pc.storage.publishComputer('desk', { id: 'desk', name: 'Desk', addrs: ['192.168.1.23'], port: 47811, enabled: true, tag: await pc.sync.computerTag() });
     await running;
     await pc.sync.run();
     const phone = await device(backend, 'phone');
@@ -820,4 +850,11 @@ test('gdrive: a Plus set up before it had its own space moves there, same passph
   await phone.sync.run();
   assert.deepStrictEqual(await contents(phone.storage, old.id), ['before the move', 'after the move']);
   assert.strictEqual(snapshot(backend.server), before);
+});
+
+test('the computer tags its entry, and announces itself again when the sync key changes', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /publishComputer\(id, \{[^}]*tag: await sync\.computerTag\(\) \}\)/);
+  assert.match(main, /const keyChanged = sync\.linkKey\(\) !== publishedKey;/);
+  assert.match(main, /if \(keyChanged \|\| /);
 });
