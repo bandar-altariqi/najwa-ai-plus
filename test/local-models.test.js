@@ -147,3 +147,26 @@ test('a server\'s "longer than the context" error is said plainly', async () => 
   assert.match(httpErrorFrom(400, '{"error":{"message":"This model\'s maximum context length is 128000 tokens."}}').message, /ran out of room/);
   assert.match(httpErrorFrom(400, '{"error":{"message":"bad tool schema"}}').message, /^HTTP 400: bad tool schema/);
 });
+
+test('the report\'s run (16,384 tokens, 2 searches, 2 pages, thinking between) leaves room to answer', async () => {
+  const { compactResults, fitToContext } = require('../src/tool-chat');
+  const ctx = 16384;
+  const messages = [{ role: 'user', content: 'Give things to do in LA. I will be there from 11 to 16 Dec.' }];
+  const system = 'You are Najwa AI Plus. '.repeat(40);
+  const tools = { defs: [{ name: 'web_search', description: 'Search the web', parameters: { type: 'object' } }, { name: 'open_page', description: 'Open a page', parameters: { type: 'object' } }] };
+  await fitToContext(tools, { providerId: 'openaiCompatible', impl: { contextSize: async () => ctx }, cfg: {}, model: 'qwen', messages, system });
+  const extra = [];
+  const steps = [['web_search', 4000], ['web_search', 4000], ['open_page', 20000], ['open_page', 20000]];
+  steps.forEach(([name, size], i) => {
+    compactResults(extra, tools.contextBudget);
+    extra.push({ role: 'assistant', content: null, reasoning_content: 'thinking about LA… '.repeat(100), tool_calls: [{ id: `c${i}`, type: 'function', function: { name, arguments: '{"q":"LA events December"}' } }] });
+    extra.push({ role: 'tool', tool_call_id: `c${i}`, content: 'x'.repeat(size) });
+  });
+  compactResults(extra, tools.contextBudget);
+  const request = JSON.stringify(messages).length + system.length + JSON.stringify(tools.defs).length + JSON.stringify(extra).length;
+  // At 3 characters a token, at least 30% of the context is left to think and answer.
+  assert.ok(request / 3 <= ctx * 0.7 + 50, `request ≈ ${Math.round(request / 3)} tokens of ${ctx}`);
+  // Only the newest turn keeps its thinking, and the newest page is still there (cut).
+  assert.strictEqual(extra.filter((m) => m.reasoning_content).length, 1);
+  assert.match(extra[extra.length - 1].content, /^x+/);
+});

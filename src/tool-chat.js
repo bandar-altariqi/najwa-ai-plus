@@ -303,6 +303,13 @@ function compactResults(extra, budget, keep = 6) {
     }
   }
   let total = holders.reduce((n, x) => n + x.get().length, 0);
+  // The model's own turns between tools (its calls, and on some servers its
+  // thinking) take room too; only the newest turn's thinking is kept.
+  const turns = () => JSON.stringify(extra).length - holders.reduce((n, x) => n + x.get().length, 0);
+  if (total + turns() <= budget) return 0;
+  const thoughts = extra.filter((m) => m && m.role === 'assistant' && m.reasoning_content);
+  for (const m of thoughts.slice(0, -1)) delete m.reasoning_content;
+  budget -= turns();
   if (total <= budget) return 0;
   let trimmed = 0;
   const shorten = (x) => {
@@ -331,16 +338,18 @@ function compactResults(extra, budget, keep = 6) {
 }
 
 // A model on a local server often has a small context (8,192 tokens is
-// common): what the tools find in a reply is kept to what fits after the chat
-// itself and the tools' descriptions, at about 3 characters a token, with a
-// quarter of the context left for the answer. The server says the context
-// (contextSize); 8,192 is assumed when it doesn't.
+// common): what the tools find in a reply, and the model's own turns between
+// them, are kept to what fits after the chat itself and the tools'
+// descriptions, at about 3 characters a token. Room is left for the model to
+// think and answer: 30% of the context, at least 3,000 tokens (at most half).
+// The server says the context (contextSize); 8,192 is assumed when it doesn't.
 const LOCAL_SERVERS = ['ollama', 'openaiCompatible'];
 async function fitToContext(tools, { providerId, impl, cfg, model, messages, system }) {
   if (!tools || !tools.defs.length || !LOCAL_SERVERS.includes(providerId)) return null;
   const ctx = (impl && impl.contextSize && await impl.contextSize(cfg, model).catch(() => null)) || 8192;
   const used = JSON.stringify(messages || []).length + String(system || '').length + JSON.stringify(tools.defs).length;
-  const room = Math.max(3000, Math.floor(ctx * 0.75 * 3) - used);
+  const answer = Math.min(ctx / 2, Math.max(ctx * 0.3, 3000));
+  const room = Math.max(3000, Math.floor((ctx - answer) * 3) - used);
   tools.contextBudget = Math.min(tools.contextBudget || Infinity, room);
   return tools.contextBudget;
 }
