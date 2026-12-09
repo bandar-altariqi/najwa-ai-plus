@@ -68,38 +68,41 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* The look (Najwa AI Plus): warm paper-like neutrals (cream in light, warm
-   greys in dark), replies set in a serif for reading, a warm terracotta accent
-   (the logo's coral bubble, deepened so white text on it stays readable),
-   soft depth and generous space. Light and dark follow the system
-   unless the user picks one (data-theme). */
+/* The look: a soft off-white with near-black text and black buttons in
+   light, warm greys with white buttons in dark; replies set in a serif for
+   reading, round buttons, a floating header on phones (frosted glass),
+   soft depth and generous space. Light and dark follow the system unless
+   the user picks one (data-theme). */
 :root {
   /* Replies read like a page: a serif where the system has a good one.
      Arabic keeps Readex Pro (its @font-face only covers Arabic letters). */
   --font-read: "Readex Pro", "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Noto Serif", serif;
-  --bg: #faf9f5;
-  --bg-side: #f3f1ea;
+  --bg: #f9f9f8;
+  --bg-side: #f2f2f1;
   --bg-elev: #ffffff;
-  --bg-hover: #edeae1;
-  --bg-active: #e6e2d6;
-  --bg-user: #efece3;
-  --bg-code: #f3f1ea;
-  --text: #1f1e1b;
-  --text-dim: #69655c;
-  --text-faint: #99948a;
-  --border: #e6e2d7;
-  --border-strong: #d6d1c4;
-  --accent: #ae5032;
-  --accent-solid: #b85535;
-  --accent-hover: #a94c30;
-  --accent-soft: #f6e7e0;
+  --bg-hover: #ececeb;
+  --bg-active: #e4e4e3;
+  --bg-user: #efefee;
+  --bg-code: #f3f3f2;
+  --text: #141414;
+  --text-dim: #5e5e5c;
+  --text-faint: #8f8f8d;
+  --border: #e7e7e5;
+  --border-strong: #d6d6d4;
+  --accent: #141414;
+  --accent-solid: #141414;
+  --accent-hover: #333333;
+  --accent-soft: #efefee;
   --accent-text: #ffffff;
   --danger: #d23f45;
-  --ring: 0 0 0 3px rgba(184, 85, 53, 0.22);
-  --shadow-sm: 0 1px 2px rgba(60, 50, 30, 0.06);
-  --shadow: 0 16px 40px -10px rgba(60, 50, 30, 0.22), 0 2px 6px rgba(60, 50, 30, 0.06);
-  --shadow-composer: 0 4px 20px -6px rgba(60, 50, 30, 0.12), 0 1px 2px rgba(60, 50, 30, 0.05);
-  --backdrop: rgba(30, 26, 18, 0.38);
+  --ring: 0 0 0 3px rgba(0, 0, 0, 0.1);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --shadow-composer: 0 4px 20px -6px rgba(0, 0, 0, 0.11), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --backdrop: rgba(20, 20, 20, 0.38);
+  /* Frosted glass for what floats over the chat (the phone's header). */
+  --glass: color-mix(in srgb, var(--bg-elev) 80%, transparent);
+  --glass-border: color-mix(in srgb, var(--text) 7%, transparent);
   --radius: 12px;
   --radius-lg: 22px;
   color-scheme: light;
@@ -107,57 +110,61 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #262624;
-    --bg-side: #1f1e1d;
-    --bg-elev: #30302e;
-    --bg-hover: #383734;
-    --bg-active: #41403c;
-    --bg-user: #1c1b1a;
-    --bg-code: #1c1b1a;
+    --bg: #2b2b29;
+    --bg-side: #232321;
+    --bg-elev: #3a3a37;
+    --bg-hover: #454542;
+    --bg-active: #4f4f4b;
+    --bg-user: #3a3a37;
+    --bg-code: #222220;
     --text: #efede6;
     --text-dim: #b4afa4;
     --text-faint: #878278;
-    --border: #3b3a36;
-    --border-strong: #4a4844;
-    --accent: #e08a6c;
-    --accent-solid: #b85535;
-    --accent-hover: #c15f3c;
-    --accent-soft: #3b2b25;
-    --accent-text: #ffffff;
+    --border: #474743;
+    --border-strong: #5a5a55;
+    --accent: #ececec;
+    --accent-solid: #ececec;
+    --accent-hover: #ffffff;
+    --accent-soft: #454542;
+    --accent-text: #141414;
     --danger: #f0676c;
-    --ring: 0 0 0 3px rgba(224, 138, 108, 0.3);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --ring: 0 0 0 3px rgba(255, 255, 255, 0.18);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
     --shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3);
     --shadow-composer: 0 8px 30px -8px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.3);
     --backdrop: rgba(10, 9, 8, 0.6);
+    --glass: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+    --glass-border: color-mix(in srgb, var(--text) 16%, transparent);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #262624;
-  --bg-side: #1f1e1d;
-  --bg-elev: #30302e;
-  --bg-hover: #383734;
-  --bg-active: #41403c;
-  --bg-user: #1c1b1a;
-  --bg-code: #1c1b1a;
+  --bg: #2b2b29;
+  --bg-side: #232321;
+  --bg-elev: #3a3a37;
+  --bg-hover: #454542;
+  --bg-active: #4f4f4b;
+  --bg-user: #3a3a37;
+  --bg-code: #222220;
   --text: #efede6;
   --text-dim: #b4afa4;
   --text-faint: #878278;
-  --border: #3b3a36;
-  --border-strong: #4a4844;
-  --accent: #e08a6c;
-  --accent-solid: #b85535;
-  --accent-hover: #c15f3c;
-  --accent-soft: #3b2b25;
-  --accent-text: #ffffff;
+  --border: #474743;
+  --border-strong: #5a5a55;
+  --accent: #ececec;
+  --accent-solid: #ececec;
+  --accent-hover: #ffffff;
+  --accent-soft: #454542;
+  --accent-text: #141414;
   --danger: #f0676c;
-  --ring: 0 0 0 3px rgba(224, 138, 108, 0.3);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --ring: 0 0 0 3px rgba(255, 255, 255, 0.18);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
   --shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-composer: 0 8px 30px -8px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.3);
   --backdrop: rgba(10, 9, 8, 0.6);
+  --glass: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+  --glass-border: color-mix(in srgb, var(--text) 16%, transparent);
   color-scheme: dark;
 }
 
@@ -474,12 +481,11 @@ details.thinking summary { cursor: pointer; }
   margin: 0 auto;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: 4px;
   background: var(--bg-elev);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding-block: 10px;
-  padding-inline: 10px;
+  border-radius: 28px;
+  padding: 8px;
   box-shadow: var(--shadow-composer);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -495,20 +501,23 @@ details.thinking summary { cursor: pointer; }
   /* Grows with its text up to 240px (older browsers: app.js autoGrow). */
   field-sizing: content;
   max-height: 240px;
-  padding: 7px 4px;
+  padding: 9px 6px;
   line-height: 1.5;
 }
 #input::placeholder { color: var(--text-faint); }
 .hint { max-width: 768px; margin: 8px auto 0; font-size: 11.5px; color: var(--text-faint); text-align: center; }
 /* Send: a round button with an arrow. */
-#sendBtn { width: 34px; height: 34px; padding: 0; border-radius: 10px; display: grid; place-items: center; flex: none; align-self: flex-end; margin: 1px; }
+#sendBtn { width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; align-self: flex-end; }
 #sendBtn svg { display: block; }
 
 /* The microphone in the message box; red and pulsing while it listens. */
 .mic-btn { align-self: flex-end; display: grid; place-items: center; }
 .attach-btn { align-self: flex-end; display: grid; place-items: center; }
+/* Add a picture or file: a round + on a grey disc. */
+.composer-box .attach-btn { background: var(--bg-hover); color: var(--text); }
+.composer-box .attach-btn:hover { background: var(--bg-active); }
 /* Stop, next to Send while a reply is written. */
-.icon-btn.stop-btn { align-self: flex-end; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--bg); background: var(--text); border-radius: 10px; margin: 1px; }
+.icon-btn.stop-btn { align-self: flex-end; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; color: var(--bg); background: var(--text); border-radius: 50%; }
 .icon-btn.stop-btn:hover { opacity: 0.85; background: var(--text); color: var(--bg); }
 .stop-btn[hidden] { display: none; }
 /* Messages written while a reply is still coming: sent when it's done. */
@@ -591,8 +600,11 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
   color: var(--text-dim);
   transition: background-color 0.12s, color 0.12s;
 }
-.composer-box .icon-btn { border-radius: 10px; width: 36px; height: 36px; }
+.composer-box .icon-btn { border-radius: 50%; width: 40px; height: 40px; }
 .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.icon-btn svg { display: block; margin: auto; }
+/* The header's menu and options buttons: round, with thin-line icons. */
+#toggleSidebarBtn, #chatMenuBtn { border-radius: 50%; color: var(--text); display: grid; place-items: center; padding: 0; }
 
 .input, .select, textarea.input {
   border: 1px solid var(--border);
@@ -619,6 +631,56 @@ select.select {
 [dir="rtl"] select.select { background-position: left 10px center; }
 .select:hover { background-color: var(--bg-hover); }
 .input:focus, .select:focus, textarea.input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+/* The model's name on phones (the <select> is used on bigger screens): a
+   press opens the app's own list (openSelectSheet). */
+.model-btn {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.model-btn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-btn svg { flex: none; }
+.model-btn:active { opacity: 0.6; }
+.model-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 999px; }
+
+/* A list to pick from (the model on phones): rows with a check on the one in
+   use, grouped under where they run, in the usual window or bottom sheet. */
+.pick-list { display: flex; flex-direction: column; gap: 2px; }
+.pick-group { display: flex; flex-direction: column; gap: 2px; }
+.pick-group + .pick-group, .pick-group + .pick-row, .pick-row + .pick-group, .pick-row.custom { margin-top: 10px; }
+.pick-group-label { font-size: 12px; font-weight: 600; color: var(--text-faint); padding: 4px 12px; }
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pick-row:hover, .pick-row:active { background: var(--bg-hover); }
+.pick-row[aria-current="true"] { background: var(--bg-user); font-weight: 600; }
+.pick-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick-check { flex: none; display: grid; visibility: hidden; }
+.pick-row[aria-current="true"] .pick-check { visibility: visible; }
+.pick-row.custom { color: var(--text-dim); }
+
 /* The top bar's pickers are quiet until pointed at. */
 #topbar .select { border-color: transparent; background-color: transparent; font-weight: 500; }
 #topbar .select:hover, #topbar .select:focus-visible { background-color: var(--bg-hover); }
@@ -828,11 +890,11 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
     transition: transform 0.2s ease;
     padding-top: var(--safe-area-inset-top, env(safe-area-inset-top));
     padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
-    box-shadow: var(--shadow);
   }
   /* In Arabic the drawer comes in from the right. */
   [dir="rtl"] #sidebar { transform: translateX(102%); }
-  #app.drawer-open #sidebar { transform: none; }
+  /* Only the open drawer casts a shadow (closed, it would show along the screen's edge). */
+  #app.drawer-open #sidebar { transform: none; box-shadow: var(--shadow); }
   #app.drawer-open #drawerBackdrop {
     display: block;
     position: fixed;
@@ -842,22 +904,108 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
   }
   .chat-item { padding: 10px; }
 
-  #topbar { padding-block: 8px; padding-inline: 8px; gap: 4px; min-height: 52px; }
-  /* The title comes first: it may use two lines instead of a single clipped one. */
+  #main { position: relative; }
+  /* The header floats over the chat, which fades out under it: a round
+     menu button, the chat's title with its model under it in a pill, and a
+     round options button, on frosted glass. In Arabic the sides swap. */
+  #topbar {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    z-index: 10;
+    display: grid;
+    /* Plus: menu | space | the pill | space | project | options, so the pill
+       stays between the buttons and the two on one side sit together. */
+    grid-template-columns: 46px 1fr minmax(0, max-content) 1fr 46px 46px;
+    grid-template-rows: auto auto;
+    justify-content: space-between;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 0;
+    min-height: 0;
+    padding-block: 8px 20px;
+    padding-inline: 12px;
+    background: linear-gradient(var(--bg) 50%, transparent);
+    background: linear-gradient(var(--bg) 50%, color-mix(in srgb, var(--bg) 0%, transparent));
+    pointer-events: none;
+  }
+  #topbar > *, .topbar-controls > * { pointer-events: auto; }
+  .topbar-controls { display: contents; }
+  /* The pill behind the title and the model (a grid item of its own). */
+  #topbar::before {
+    content: '';
+    grid-column: 3;
+    grid-row: 1 / 3;
+    align-self: stretch;
+    background: var(--bg-elev);
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    box-shadow: var(--shadow-sm);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    z-index: -1;
+  }
+  #toggleSidebarBtn, #chatMenuBtn {
+    width: 46px;
+    height: 46px;
+    background: var(--bg-elev);
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-sm);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+  }
+  #toggleSidebarBtn { grid-column: 1; grid-row: 1 / 3; }
+  .menu-wrap { grid-column: 6; grid-row: 1 / 3; }
+  /* Najwa AI Plus: the project folder, a round button beside the options
+     (just its icon; tinted while the chat works in a folder). */
+  #topbar .project-btn {
+    grid-column: 5;
+    grid-row: 1 / 3;
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    font-size: 19px;
+    background: var(--bg-elev);
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-sm);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+  }
+  #topbar .project-btn.on { background: var(--accent-soft); border-color: var(--accent); }
+  #topbar .project-label { display: none; }
+  /* The title: one line, centred; the full title shows when renaming. */
   #chatTitle {
-    font-size: 16px;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow-wrap: anywhere;
+    grid-column: 3;
+    grid-row: 1;
+    text-align: center;
+    font-size: 15px;
+    line-height: 1.3;
+    padding-block: 7px 0;
+    padding-inline: 22px;
   }
   #assistantSelect, #refreshModelsBtn { display: none; }
-  #modelSelect { max-width: 40vw; font-size: 13px; }
+  /* The model under the title: a button opening the app's own list. */
+  #modelSelect { display: none; }
+  .model-btn {
+    display: inline-flex;
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: center;
+    padding-block: 1px 8px;
+    padding-inline: 8px;
+    font-size: 12.5px;
+  }
+  #topbar button { -webkit-tap-highlight-color: transparent; }
   .icon-btn { width: 40px; height: 40px; font-size: 18px; }
 
-  #messages { padding: 16px 12px 8px; }
+  /* Room at the top for the floating header. */
+  #messages { padding: 84px 12px 8px; }
   .msg { gap: 10px; }
   .msg.user .body { max-width: 88%; }
   .msg.assistant .content { font-size: 16px; }
@@ -868,7 +1016,7 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
   .assistant-cards { grid-template-columns: 1fr; }
 
   #composer { padding: 4px 10px calc(10px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); }
-  .composer-box { border-radius: 20px; }
+  .composer-box { border-radius: 26px; }
   #input { font-size: 16px; }
   .hint { display: none; }
 
@@ -902,16 +1050,6 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
   #toast { bottom: 110px; }
 }
 
-/* Narrow phones (360-420 dp): the title and the model name cannot share one
-   row, so the model picker moves to its own row under the title. The title
-   keeps the whole width between the menu button and the ☰ button. */
-@media (max-width: 480px) {
-  #topbar { flex-wrap: wrap; row-gap: 2px; }
-  /* basis 0: with the default auto basis a long title would fill the row and push the menu button down */
-  #chatTitle { flex: 1 1 0; }
-  .topbar-controls { display: contents; }
-  #modelSelect { order: 1; flex: 1 1 100%; width: 100%; max-width: none; margin-block-end: 2px; }
-}
 .msg .msg-notice { margin-top: 8px; font-size: 12px; color: var(--text-dim); font-style: italic; }
 .msg .meta .stats { cursor: pointer; }
 .msg .meta .stats.gpu { color: #2f9e5b; font-weight: 600; }

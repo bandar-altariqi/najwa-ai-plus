@@ -2,8 +2,8 @@
 // Licensed under the Najwa AI License (see LICENSE): non-commercial use only;
 // keep the Najwa AI name and the "Najwa AI by Bandar Altariqi" credit; no rebranding.
 
-// The chat header on phones: the conversation title has priority over the
-// model picker, and the layout uses logical properties so RTL works.
+// The chat header: on phones it floats over the chat (round buttons, the
+// title and model in a pill), and the layout uses logical properties so RTL works.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -26,20 +26,41 @@ test('the title can shrink (min-width 0) and is start-aligned', () => {
   assert.match(b, /text-align:\s*start/);
 });
 
-test('on phones the title may use two lines and the model select is capped', () => {
+test('on phones the header floats over the chat: round buttons and a pill with the title and model', () => {
   const phones = css.indexOf('@media (max-width: 700px)');
-  const t = block('#chatTitle {', phones);
-  assert.match(t, /line-clamp:\s*2/);
-  assert.match(block('#modelSelect {', phones), /max-width:\s*40vw/);
+  const top = block('#topbar {', phones);
+  assert.match(top, /position:\s*absolute/);
+  assert.match(top, /inset-inline:\s*0/);
+  // Najwa AI Plus: menu | space | the pill | space | project folder | options.
+  assert.match(top, /grid-template-columns:\s*46px 1fr minmax\(0, max-content\) 1fr 46px 46px/);
+  const folder = block('#topbar .project-btn {', phones);
+  assert.match(folder, /grid-column:\s*5/);
+  assert.match(folder, /border-radius:\s*50%/);
+  assert.match(block('#topbar .project-label {', phones), /display:\s*none/);
+  // The pill spans the title's row and the model's row, behind them.
+  const pill = block('#topbar::before {', phones);
+  assert.match(pill, /grid-row:\s*1 \/ 3/);
+  assert.match(pill, /border-radius:\s*999px/);
+  assert.match(pill, /backdrop-filter/);
+  assert.match(block('#chatTitle {', phones), /grid-row:\s*1[;\s]/);
+  // The model under it is a button opening the app's own list, not the system's <select> box.
+  assert.match(block('#modelSelect {', phones), /display:\s*none/);
+  assert.match(block('.model-btn {', phones), /grid-row:\s*2/);
+  assert.match(app, /el\.modelBtn\.addEventListener\('click', \(\) => openSelectSheet\(el\.modelSelect/);
+  assert.match(block('#toggleSidebarBtn, #chatMenuBtn {', phones), /width:\s*46px/);
+  // The chat starts below it.
+  assert.match(block('#messages {', phones), /padding:\s*84px/);
+  // One layout for every phone width: no separate narrow-phone header.
+  assert.doesNotMatch(css, /@media \(max-width: 480px\)/);
 });
 
-test('on narrow phones the model select wraps under the title', () => {
-  const m = css.indexOf('@media (max-width: 480px)');
-  assert.ok(m > 0);
-  const tail = css.slice(m, css.indexOf('\n}\n', m));
-  assert.match(tail, /#topbar \{[^}]*flex-wrap:\s*wrap/);
-  assert.match(tail, /\.topbar-controls \{\s*display:\s*contents/);
-  assert.match(tail, /#modelSelect \{[^}]*flex:\s*1 1 100%/);
+test('the message box is a capsule with round buttons', () => {
+  assert.match(block('.composer-box {'), /border-radius:\s*28px/);
+  assert.match(block('#sendBtn {'), /border-radius:\s*50%/);
+  assert.match(block('.composer-box .icon-btn {'), /border-radius:\s*50%/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.match(html, /id="toggleSidebarBtn"[^>]*aria-label="Chats"><svg/);
+  assert.match(html, /id="chatMenuBtn"[^>]*aria-label="Chat options"><svg/);
 });
 
 test('the header and its menu use logical properties, not left/right', () => {

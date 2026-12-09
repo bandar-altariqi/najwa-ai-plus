@@ -134,6 +134,7 @@
     '{} isn\'t available right now, so this chat is using {}.': '{} غير متاح حاليًا، لذلك تستخدم هذه المحادثة {}.',
     'The last reply used {}, which isn\'t on this device. Continuing here with {}.': 'آخر رد استخدم {}، وهو غير موجود على هذا الجهاز. المتابعة هنا على {}.',
     'Choose a model…': 'اختر نموذجًا…',
+    'Choose a model': 'اختر نموذجًا',
     '✎ Enter a model name…': '✎ اكتب اسم النموذج…',
     'e.g. llama3.2, qwen3:8b, claude-opus-5-5': 'مثل: llama3.2 أو qwen3:8b أو claude-opus-5-5',
     'Use a model by name': 'استخدام نموذج باسمه',

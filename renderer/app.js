@@ -36,6 +36,7 @@ const el = {
   assistantSelect: $('#assistantSelect'),
   modelSelect: $('#modelSelect'),
   projectBtn: $('#projectBtn'),
+  modelBtn: $('#modelBtn'),
   messages: $('#messages'),
   input: $('#input'),
   sendBtn: $('#sendBtn'),
@@ -788,9 +789,64 @@ function renderSelectors() {
   el.modelSelect.value = modelKey(model);
   // The closed select clips long names; the full name stays available on hover/long-press.
   el.modelSelect.title = el.modelSelect.selectedOptions[0]?.textContent || 'Model';
+  updateModelButton();
 
   el.assistantSelect.replaceChildren(...S.settings.assistants.map((p) => h('option', { value: p.id, text: `${p.emoji || '🤖'} ${p.name}` })));
   el.assistantSelect.value = currentAssistantId();
+}
+
+// Phones pick the model from a sheet of the app's own: the system's list for a
+// <select> is an old-style box on Android. The <select> stays the source of
+// the choice: the sheet sets its value and fires 'change' (onModelChange).
+function updateModelButton() {
+  const opt = el.modelSelect.selectedOptions[0];
+  const name = el.modelBtn.querySelector('.model-btn-name');
+  const isModel = !!(opt && opt.value && opt.value !== '__custom__');
+  name.textContent = opt ? opt.textContent : 'Choose a model…';
+  // A model's name is never translated.
+  if (isModel) name.setAttribute('translate', 'no');
+  else name.removeAttribute('translate');
+  el.modelBtn.title = name.textContent;
+}
+
+function openSelectSheet(select, title) {
+  let picked = null;
+  let close = null;
+  const check = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const row = (opt) => {
+    const custom = opt.value === '__custom__';
+    const current = !custom && opt.value === select.value;
+    const name = h('span', { class: 'pick-name', text: opt.textContent });
+    if (opt.value && !custom) name.setAttribute('translate', 'no');
+    const mark = h('span', { class: 'pick-check' });
+    mark.innerHTML = check;
+    return h('button', {
+      type: 'button',
+      class: `pick-row${custom ? ' custom' : ''}`,
+      'aria-current': current ? 'true' : null,
+      onclick: () => { picked = opt.value; close(); }
+    }, name, mark);
+  };
+  const body = h('div', { class: 'pick-list' });
+  for (const child of select.children) {
+    if (child.tagName === 'OPTGROUP') {
+      const opts = [...child.children].filter((o) => o.tagName === 'OPTION');
+      if (opts.length) body.append(h('div', { class: 'pick-group', role: 'group', 'aria-label': child.label }, h('div', { class: 'pick-group-label', text: child.label }), opts.map(row)));
+    } else if (child.tagName === 'OPTION' && child.value) {
+      body.append(row(child));
+    }
+  }
+  close = openModal({
+    title,
+    body,
+    onClose: () => {
+      if (picked == null || (picked === select.value && picked !== '__custom__')) return;
+      select.value = picked;
+      select.dispatchEvent(new Event('change'));
+    }
+  });
+  const current = body.querySelector('.pick-row[aria-current="true"]');
+  if (current) setTimeout(() => { current.focus({ preventScroll: true }); current.scrollIntoView({ block: 'nearest' }); }, 0);
 }
 
 async function pickCustomModel() {
@@ -1162,7 +1218,11 @@ const projectOf = (chat) => (chat ? chat.project : S.draftProject) || null;
 function updateProjectBtn() {
   if (!el.projectBtn) return;
   const p = projectOf(S.current);
-  el.projectBtn.textContent = p ? `📁 ${p.name} · ${modeLabel(p.mode)}` : '📁 Project';
+  // The folder icon, then its name (on phones only the icon shows, in a
+  // round button like the header's others).
+  const label = p ? `${p.name} · ${modeLabel(p.mode)}` : 'Project';
+  el.projectBtn.replaceChildren(h('span', { class: 'project-icon', 'aria-hidden': 'true', text: '📁' }), h('span', { class: 'project-label', text: ` ${label}` }));
+  el.projectBtn.setAttribute('aria-label', p ? `Project folder: ${label}` : 'Project folder');
   el.projectBtn.classList.toggle('on', !!p);
   el.projectBtn.title = p
     ? `${p.root}${p.computerName ? ` (on ${p.computerName})` : ''}. Click to change the folder or mode.`
@@ -4864,6 +4924,7 @@ function bindEvents() {
   });
   el.title.addEventListener('click', renameChat);
   el.modelSelect.addEventListener('change', onModelChange);
+  el.modelBtn.addEventListener('click', () => openSelectSheet(el.modelSelect, 'Choose a model'));
   el.assistantSelect.addEventListener('change', onAssistantChange);
   el.sendBtn.addEventListener('click', send);
   el.stopBtn.addEventListener('click', stopCurrent);
