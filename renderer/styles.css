@@ -243,7 +243,7 @@ input, progress { accent-color: var(--accent-solid); }
    light page, as drawn on the dark. */
 .brand-tag { display: inline-grid; grid-template-columns: max-content; justify-items: stretch; row-gap: 3px; }
 .brand-tag .brand-ai { text-align: center; }
-.brand-plus { color: #d06a74; text-align: center; font-size: 13.75px; font-weight: 800; line-height: 1; letter-spacing: 0.02em; text-indent: 0.02em; }
+.brand-plus { color: #d06a74; text-align: center; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: 0.15em; text-indent: 0.15em; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-plus { color: #f4ab9f; } }
 :root[data-theme="dark"] .brand-plus { color: #f4ab9f; }
 /* New chat: a quiet card button, not a loud bar. */
