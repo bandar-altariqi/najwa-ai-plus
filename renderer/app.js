@@ -5206,12 +5206,15 @@ async function init() {
     S.state.deviceId = uid();
     api.state.save({ deviceId: S.state.deviceId });
   }
-  // The name, with "AI" in a pill of its own and "Plus" in rose: "Najwa [AI] Plus".
+  // The name, with "AI" in a pill of its own and "Plus" in rose under it, as
+  // wide as the pill: "Najwa [AI]" over "Plus".
   {
     const m = /^(.*?)\s*\bAI\b\s*(.*)$/.exec(appName());
     const brand = $('#brandName');
     brand.setAttribute('translate', 'no');
-    brand.replaceChildren(...(m ? [m[1], h('span', { class: 'brand-ai', text: 'AI' }), m[2] && h('span', { class: 'brand-plus', text: m[2] })].filter(Boolean) : [appName()]));
+    const ai = h('span', { class: 'brand-ai', text: 'AI' });
+    const tag = m && m[2] ? h('span', { class: 'brand-tag' }, ai, h('span', { class: 'brand-plus', text: m[2] })) : ai;
+    brand.replaceChildren(...(m ? [m[1], tag].filter(Boolean) : [appName()]));
   }
   if (S.info.mobile) el.search.placeholder = 'Search all chats';
   document.body.classList.toggle('is-mobile', !!S.info.mobile);

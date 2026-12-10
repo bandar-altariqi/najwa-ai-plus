@@ -80,6 +80,8 @@ test('the app name shows "AI" in a pill of its own, read left to right', () => {
   assert.match(block('.brand-ai {'), /border-radius:\s*999px/);
   // Najwa AI Plus: the pill in the logo's violet, and "Plus" after it in its rose.
   assert.match(block('.brand-ai {'), /#58449a/);
-  assert.match(app, /m\[2\] && h\('span', \{ class: 'brand-plus', text: m\[2\] \}\)/);
+  // "Plus" under the pill, as wide as it.
+  assert.match(app, /h\('span', \{ class: 'brand-tag' \}, ai, h\('span', \{ class: 'brand-plus', text: m\[2\] \}\)\)/);
+  assert.match(block('.brand-tag {'), /grid-template-columns:\s*max-content/);
   assert.match(block('.brand-plus {'), /color:\s*#d06a74/);
 });
