@@ -239,14 +239,23 @@ input, progress { accent-color: var(--accent-solid); }
   background: linear-gradient(135deg, #58449a 0%, #36296a 55%, #211846 100%);
   box-shadow: 0 4px 10px -4px rgba(33, 24, 70, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
-/* "Plus" under the pill, as wide as it, in the logo's rose: deeper on the
-   light page, as drawn on the dark. */
-.brand-tag { display: inline-grid; grid-template-columns: max-content; justify-items: stretch; row-gap: 1.5px; }
+/* "Plus" under the AI pill, in a pill of its own in the logo's rose (with
+   the logo's violet for its letters); the two are one column, one width. */
+.brand-tag { display: inline-grid; grid-template-columns: max-content; justify-items: stretch; row-gap: 2px; }
 /* A little smaller in the column, so the two are about one width. */
 .brand-tag .brand-ai { text-align: center; font-size: 7.5px; padding: 3px 4px; }
-.brand-plus { color: #d06a74; text-align: center; font-size: 8.5px; font-weight: 800; line-height: 1; letter-spacing: 0; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-plus { color: #f4ab9f; } }
-:root[data-theme="dark"] .brand-plus { color: #f4ab9f; }
+.brand-plus {
+  text-align: center;
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  padding: 3px 4px;
+  border-radius: 999px;
+  color: #2a1f57;
+  background: linear-gradient(135deg, #f7b7a8 0%, #e07f86 100%);
+  box-shadow: 0 4px 10px -4px rgba(224, 127, 134, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
 /* New chat: a quiet card button, not a loud bar. */
 #newChatBtn {
   display: flex;
