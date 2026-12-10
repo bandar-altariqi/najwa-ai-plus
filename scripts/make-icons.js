@@ -167,6 +167,20 @@ write(path.join(root, 'build/icon.svg'), `<svg xmlns="http://www.w3.org/2000/svg
 </svg>
 `);
 
+// The sidebar's logo (renderer/index.html): the same artwork inline, its ids
+// prefixed so they can't clash with the page's, at the tile's edges.
+{
+  const icon = fs.readFileSync(path.join(root, 'build/icon.svg'), 'utf8');
+  const inner = icon.slice(icon.indexOf('>') + 1, icon.lastIndexOf('</svg>'))
+    .replace(/\bid="(\w+)"/g, 'id="bm-$1"').replace(/url\(#(\w+)\)/g, 'url(#bm-$1)')
+    .replace(/\n\s*/g, '');
+  const brand = `<svg class="brand-mark" viewBox="16 16 480 480" width="24" height="24" aria-hidden="true">${inner}</svg>`;
+  const page = path.join(root, 'renderer/index.html');
+  const html = fs.readFileSync(page, 'utf8');
+  const next = html.replace(/<svg class="brand-mark"[\s\S]*?<\/svg>/, () => brand);
+  if (next !== html) write(page, next);
+}
+
 // Website: the logo for Google's sign-in screen (square, 120×120, full
 // background so it looks right when Google rounds it) and the page icon.
 write(path.join(root, 'site/logo-120.png'), render(120, 120, { iconSize: 120, background: 'fill' }));

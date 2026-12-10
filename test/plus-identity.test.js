@@ -69,6 +69,9 @@ test('the icon: Najwa AI\'s bubble with the N cut out, on Plus\'s violet, with P
   assert.doesNotMatch(svg, /#34507f|#22355c|#172540/);
   assert.match(svg, /stroke="url\(#rose\)" stroke-width="13"/, 'PLUS under the bubble');
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
-  assert.match(html, /class="brand-mark"[^]*?id="bm-violet"[^]*?mask="url\(#bm-cut\)"/, 'the sidebar shows the same mark');
+  // The sidebar shows the same logo, PLUS and all (scripts/make-icons.js writes it).
+  const brand = html.match(/<svg class="brand-mark"[^]*?<\/svg>/)[0];
+  assert.match(brand, /stop-color="#58449a"[^]*mask="url\(#bm-cut\)"[^]*stroke="url\(#bm-rose\)" stroke-width="13"/);
+  assert.doesNotMatch(brand, /url\(#(?!bm-)/, 'its ids are its own');
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'res', 'values', 'ic_launcher_background.xml'), 'utf8'), /#36296a/);
 });
