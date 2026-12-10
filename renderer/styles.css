@@ -241,10 +241,10 @@ input, progress { accent-color: var(--accent-solid); }
 }
 /* "Plus" under the pill, as wide as it, in the logo's rose: deeper on the
    light page, as drawn on the dark. */
-.brand-tag { display: inline-grid; grid-template-columns: max-content; justify-items: stretch; row-gap: 3px; }
+.brand-tag { display: inline-grid; grid-template-columns: max-content; justify-items: stretch; row-gap: 2px; }
 /* A little smaller in the column, so the two are about one width. */
-.brand-tag .brand-ai { text-align: center; font-size: 10px; padding: 4px 6px; }
-.brand-plus { color: #d06a74; text-align: center; font-size: 11.5px; font-weight: 800; line-height: 1; letter-spacing: 0; }
+.brand-tag .brand-ai { text-align: center; font-size: 9px; padding: 3.5px 5px; }
+.brand-plus { color: #d06a74; text-align: center; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: 0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-plus { color: #f4ab9f; } }
 :root[data-theme="dark"] .brand-plus { color: #f4ab9f; }
 /* New chat: a quiet card button, not a loud bar. */
