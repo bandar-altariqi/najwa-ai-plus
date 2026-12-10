@@ -73,3 +73,13 @@ test('the header and its menu use logical properties, not left/right', () => {
 test('the full model name stays reachable through the select title', () => {
   assert.match(app, /el\.modelSelect\.title = el\.modelSelect\.selectedOptions\[0\]/);
 });
+
+test('the app name shows "AI" in a pill of its own, read left to right', () => {
+  assert.match(app, /h\('span', \{ class: 'brand-ai', text: 'AI' \}\)/);
+  assert.match(block('#brandName {'), /direction:\s*ltr/);
+  assert.match(block('.brand-ai {'), /border-radius:\s*999px/);
+  // Najwa AI Plus: the pill in the logo's violet, and "Plus" after it in its rose.
+  assert.match(block('.brand-ai {'), /#58449a/);
+  assert.match(app, /m\[2\] && h\('span', \{ class: 'brand-plus', text: m\[2\] \}\)/);
+  assert.match(block('.brand-plus {'), /color:\s*#d06a74/);
+});

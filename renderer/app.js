@@ -5206,7 +5206,13 @@ async function init() {
     S.state.deviceId = uid();
     api.state.save({ deviceId: S.state.deviceId });
   }
-  $('#brandName').textContent = appName();
+  // The name, with "AI" in a pill of its own and "Plus" in rose: "Najwa [AI] Plus".
+  {
+    const m = /^(.*?)\s*\bAI\b\s*(.*)$/.exec(appName());
+    const brand = $('#brandName');
+    brand.setAttribute('translate', 'no');
+    brand.replaceChildren(...(m ? [m[1], h('span', { class: 'brand-ai', text: 'AI' }), m[2] && h('span', { class: 'brand-plus', text: m[2] })].filter(Boolean) : [appName()]));
+  }
   if (S.info.mobile) el.search.placeholder = 'Search all chats';
   document.body.classList.toggle('is-mobile', !!S.info.mobile);
   applyTheme();
