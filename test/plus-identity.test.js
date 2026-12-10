@@ -61,3 +61,14 @@ test('the README links to Plus\'s own downloads, never Najwa AI\'s', () => {
   const workflows = ['build.yml', 'android.yml', 'ios.yml'].map((f) => read(`.github/workflows/${f}`)).join('\n');
   for (const url of downloads) assert.ok(workflows.includes(url.split('/').pop()), `no workflow publishes ${url.split('/').pop()}`);
 });
+
+test('the icon: Najwa AI\'s bubble with the N cut out, on Plus\'s violet, with PLUS under it', () => {
+  const svg = fs.readFileSync(path.join(__dirname, '..', 'build', 'icon.svg'), 'utf8');
+  assert.match(svg, /<mask id="cut"[\s\S]*d="M192 312V172L320 312V172"/, 'the N is cut out of the bubble');
+  assert.match(svg, /stop-color="#58449a"/, 'on violet, not Najwa AI\'s navy');
+  assert.doesNotMatch(svg, /#34507f|#22355c|#172540/);
+  assert.match(svg, /stroke="url\(#rose\)" stroke-width="13"/, 'PLUS under the bubble');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.match(html, /class="brand-mark"[^]*?id="bm-violet"[^]*?mask="url\(#bm-cut\)"/, 'the sidebar shows the same mark');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'res', 'values', 'ic_launcher_background.xml'), 'utf8'), /#36296a/);
+});
