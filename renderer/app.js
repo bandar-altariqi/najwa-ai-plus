@@ -2891,7 +2891,12 @@ function modelIdentity(model) {
     how = m ? `used through the user's computer "${m[2]}"${m[3] ? ` (${m[3]})` : ''}` : 'used through the user\'s computer';
   } else if (model.provider === 'onDevice') how = `running offline on the user's ${where}`;
   else how = `running on the user's own server through ${providerLabel(model.provider)}`;
-  return `The AI model answering in this chat is "${name}", ${how}, used through ${appName()}. If asked which model you are or who made you, say that: don't claim to be another model or from another company.`;
+  // From the phone, a computer's model runs its tools on the computer: "this
+  // device" in the user's message is the phone, which it can't look at.
+  const where2 = model.provider === 'computer' && where === 'phone'
+    ? ' The user is writing on their phone, but anything you run (tools, commands) runs on that computer, not on the phone: when they ask about "this device" or their phone, say that what you can check is the computer.'
+    : '';
+  return `The AI model answering in this chat is "${name}", ${how}, used through ${appName()}. If asked which model you are or who made you, say that: don't claim to be another model or from another company. Other AI programs that may be running on the user's devices (such as Hermes, Ollama or LM Studio) are not you.${where2}`;
 }
 
 function buildSystemPrompt(chat, recalled = [], model = null) {

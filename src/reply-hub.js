@@ -105,6 +105,9 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
     const tools = [];       // the agent's steps
     const approvals = [];   // its questions, with the answer once there is one
     let status = null;
+    // The agent's token count (budget guard), privacy meter and to-do list,
+    // kept with the reply like the phone's own copy keeps them.
+    const extras = {};
     let dirty = false;
     let timer = null;
     let chain = Promise.resolve();
@@ -150,6 +153,7 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
           }
           m.approvals = approvals.map((a) => ({ ...a }));
         }
+        for (const [k, v] of Object.entries(extras)) m[k] = structuredClone(v);
         if (status && !fin) m.agentStatus = status;
         if (fin) {
           delete m.agentStatus;
@@ -223,7 +227,7 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
         text += piece;
         soon();
       },
-      // What the agent does besides writing: { kind: 'tool' | 'approval' | 'status' | 'replace', ... }.
+      // What the agent does besides writing: { kind: 'tool' | 'approval' | 'status' | 'replace' | 'usage' | 'privacy' | 'todo', ... }.
       info(evt) {
         if (over || !evt) return;
         if (evt.kind === 'tool') {
@@ -253,6 +257,17 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
           onAsk(t.chatId, a);
         } else if (evt.kind === 'status') {
           status = evt.text ? String(evt.text).slice(0, 200) : null;
+        } else if (evt.kind === 'usage') {
+          const n = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+          extras.usage = { input: n(evt.input) || 0, output: n(evt.output) || 0, cached: n(evt.cached) || 0, usd: n(evt.usd), capUsd: n(evt.capUsd), capTokens: n(evt.capTokens) };
+        } else if (evt.kind === 'privacy' && Array.isArray(evt.to)) {
+          extras.privacy = {
+            to: evt.to.slice(0, 10).map((d) => ({ label: String(d.label || '').slice(0, 80), cloud: !!d.cloud, bytes: Number(d.bytes) || 0, items: Number(d.items) || 0 })),
+            secrets: Number(evt.secrets) || 0,
+            kept: (Array.isArray(evt.kept) ? evt.kept : []).slice(0, 50).map((k) => String(k).slice(0, 200))
+          };
+        } else if (evt.kind === 'todo' && Array.isArray(evt.items)) {
+          extras.todo = evt.items.slice(0, 30).map((i) => ({ text: String(i.text || '').slice(0, 200), status: ['pending', 'in_progress', 'done'].includes(i.status) ? i.status : 'pending' }));
         } else if (evt.kind === 'replace' && typeof evt.text === 'string') {
           text = evt.text;
         } else {

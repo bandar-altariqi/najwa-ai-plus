@@ -572,3 +572,41 @@ test('a window save that is behind keeps the computer\'s newer reply, with the a
   assert.strictEqual(out.content, 'Waiting for you… still working');
   assert.strictEqual(out.approvals[0].state, 'once');
 });
+
+test('the computer\'s copy of a phone\'s reply keeps its tokens, privacy meter and to-do list', async () => {
+  const storage = await pcStorage();
+  const made = await storage.createChat({ title: 'Processes' });
+  await storage.saveChat({ ...made, messages: [{ id: 'q', role: 'user', content: 'What is running?', createdAt: 1 }] });
+  const { h } = hub(storage);
+  await h.remoteChat(phoneRequest(made.id), { emit() {} }, async (onDelta, signal, onInfo) => {
+    onInfo({ kind: 'usage', input: 9000, output: 100, cached: 4400 });
+    onInfo({ kind: 'privacy', to: [{ label: 'deepseek-flash', cloud: true, bytes: 1200, items: 2 }], secrets: 0, kept: [] });
+    onInfo({ kind: 'todo', items: [{ text: 'List processes', status: 'done' }] });
+    onDelta('Here is what runs.');
+    return { text: 'Here is what runs.', stopReason: 'end_turn' };
+  });
+  const done = (await storage.getChat(made.id)).messages[1];
+  assert.strictEqual(done.mirrored, true);
+  assert.deepStrictEqual(done.usage, { input: 9000, output: 100, cached: 4400, usd: null, capUsd: null, capTokens: null });
+  assert.strictEqual(done.privacy.to[0].bytes, 1200);
+  assert.deepStrictEqual(done.todo, [{ text: 'List processes', status: 'done' }]);
+});
+
+test('merging two copies of a reply keeps the details either one has', () => {
+  const phone = {
+    modifiedAt: 10,
+    messages: [{ id: 'q', role: 'user', content: 'What is running?', createdAt: 1 },
+      { id: 'r', role: 'assistant', content: 'Here', createdAt: 2, pending: false, interrupted: true, recalled: [{ chatId: 'c0', title: 'Disk' }], usage: { input: 1, output: 1, cached: 0 } }]
+  };
+  const pc = {
+    modifiedAt: 20,
+    messages: [{ id: 'q', role: 'user', content: 'What is running?', createdAt: 1 },
+      { id: 'r', role: 'assistant', content: 'Here is what runs.', createdAt: 2, pending: false, mirrored: true, todo: [{ text: 'List', status: 'done' }] }]
+  };
+  for (const merged of [mergeChats(phone, pc), mergeChats(pc, phone)]) {
+    const r = merged.messages[1];
+    assert.strictEqual(r.content, 'Here is what runs.');
+    assert.deepStrictEqual(r.recalled, [{ chatId: 'c0', title: 'Disk' }], 'the earlier chats it used');
+    assert.ok(r.usage && r.todo, 'tokens and to-do list from either copy');
+  }
+});

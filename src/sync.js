@@ -756,6 +756,17 @@ function keepText(win, lose, now) {
   return win;
 }
 
+// Details one copy of a reply has and the other may not (the computer's copy
+// of a reply written for the phone, or a copy that stopped following): the
+// earlier chats it used, its tokens, privacy meter, to-do list and stats. The
+// copy that wins keeps its own, and takes the other's where it has none.
+const REPLY_DETAILS = ['recalled', 'usage', 'privacy', 'todo', 'stats'];
+function keepDetails(win, lose) {
+  if (win.role !== 'assistant' || lose.role !== 'assistant') return win;
+  for (const k of REPLY_DETAILS) if (win[k] == null && lose[k] != null) win[k] = structuredClone(lose[k]);
+  return win;
+}
+
 // The same chat changed on two devices before they synced: keep the newer
 // version and add any messages only the other one has, so nothing is lost.
 function mergeChats(a, b, { now = Date.now() } = {}) {
@@ -768,7 +779,8 @@ function mergeChats(a, b, { now = Date.now() } = {}) {
     const other = m.id && olderById.get(m.id);
     if (!other) return m;
     const win = betterCopy(m, other, now);
-    return keepText(structuredClone(win), win === m ? other : m, now);
+    const lose = win === m ? other : m;
+    return keepDetails(keepText(structuredClone(win), lose, now), lose);
   });
   if (extra.length) {
     merged.messages = [...merged.messages, ...structuredClone(extra)]

@@ -136,6 +136,13 @@ const srv = http.createServer((req, res) => {
   // --- the model is told which model it is
   const who = await page.evaluate(() => buildSystemPrompt({ assistantId: S.settings.assistants[0].id, messages: [] }, [], { provider: 'deepseek', model: 'deepseek-flash' }));
   out('the system prompt names the model answering, and its maker', /"deepseek-flash", from DeepSeek/.test(who) && /don't claim to be another model/.test(who));
+  // From the phone, a computer's model: told its tools run on the computer, not the phone,
+  // and that other AI programs it may see running (Hermes…) aren't it.
+  const fromPhone = await page.evaluate(() => {
+    const was = S.info.mobile; S.info.mobile = true;
+    try { return buildSystemPrompt({ assistantId: S.settings.assistants[0].id, messages: [] }, [], { provider: 'computer', model: 'deepseek-flash (BandarPC, DeepSeek)' }); } finally { S.info.mobile = was; }
+  });
+  out('from the phone, a computer\'s model knows it runs on the computer and isn\'t Hermes', /used through the user's computer "BandarPC" \(DeepSeek\)/.test(fromPhone) && /writing on their phone, but anything you run .* runs on that computer/.test(fromPhone) && /\(such as Hermes, Ollama or LM Studio\) are not you/.test(fromPhone));
 
   // --- ⋯: Undo and Replay only in a chat with a project folder
   await page.evaluate(() => { S.current = { id: 'plain', title: 't', pinned: false, messages: [] }; });
