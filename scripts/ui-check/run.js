@@ -142,7 +142,7 @@ const srv = http.createServer((req, res) => {
     const was = S.info.mobile; S.info.mobile = true;
     try { return buildSystemPrompt({ assistantId: S.settings.assistants[0].id, messages: [] }, [], { provider: 'computer', model: 'deepseek-flash (BandarPC, DeepSeek)' }); } finally { S.info.mobile = was; }
   });
-  out('from the phone, a computer\'s model knows it runs on the computer and isn\'t Hermes', /used through the user's computer "BandarPC" \(DeepSeek\)/.test(fromPhone) && /writing on their phone, but anything you run .* runs on that computer/.test(fromPhone) && /\(such as Hermes, Ollama or LM Studio\) are not you/.test(fromPhone));
+  out('from the phone, a computer\'s model knows it runs on the computer and isn\'t Hermes', /used through the user's computer "BandarPC" \(DeepSeek\)/.test(fromPhone) && /writing on their phone; anything you run \(tools, commands\) runs on that computer, not on the phone\./.test(fromPhone) && !/say that what you can check/.test(fromPhone) && /\(such as Hermes, Ollama or LM Studio\) are not you/.test(fromPhone));
 
   // --- ⋯: Undo and Replay only in a chat with a project folder
   await page.evaluate(() => { S.current = { id: 'plain', title: 't', pinned: false, messages: [] }; });
