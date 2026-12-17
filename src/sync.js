@@ -767,6 +767,33 @@ function keepDetails(win, lose) {
   return win;
 }
 
+// Messages only the other copy has, put where that copy has them: before the
+// next message both copies have (a question stays before the reply to it,
+// whatever the two devices' clocks say), or else after the one before it,
+// among the messages after that in time order. Times alone put a phone's
+// question after the computer's copy of its reply.
+function placeExtras(list, other) {
+  const out = list.slice();
+  const pos = (m) => out.findIndex((x) => msgKey(x) === msgKey(m));
+  const present = new Set(out.map(msgKey));
+  other.forEach((m, i) => {
+    if (present.has(msgKey(m))) return;
+    const copy = structuredClone(m);
+    const next = other.slice(i + 1).find((x) => present.has(msgKey(x)));
+    let at;
+    if (next) {
+      at = pos(next);
+    } else {
+      const prev = other.slice(0, i).reverse().find((x) => present.has(msgKey(x)));
+      at = prev ? pos(prev) + 1 : 0;
+      while (at < out.length && (out[at].createdAt || 0) <= (copy.createdAt || 0)) at++;
+    }
+    out.splice(at, 0, copy);
+    present.add(msgKey(copy));
+  });
+  return out;
+}
+
 // The same chat changed on two devices before they synced: keep the newer
 // version and add any messages only the other one has, so nothing is lost.
 function mergeChats(a, b, { now = Date.now() } = {}) {
@@ -782,12 +809,7 @@ function mergeChats(a, b, { now = Date.now() } = {}) {
     const lose = win === m ? other : m;
     return keepDetails(keepText(structuredClone(win), lose, now), lose);
   });
-  if (extra.length) {
-    merged.messages = [...merged.messages, ...structuredClone(extra)]
-      .map((m, i) => [m, i])
-      .sort(([x, i], [y, j]) => (x.createdAt || 0) - (y.createdAt || 0) || i - j)
-      .map(([m]) => m);
-  }
+  if (extra.length) merged.messages = placeExtras(merged.messages, older.messages);
   merged.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0);
   return merged;
 }

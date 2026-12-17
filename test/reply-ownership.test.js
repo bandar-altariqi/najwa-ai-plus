@@ -610,3 +610,26 @@ test('merging two copies of a reply keeps the details either one has', () => {
     assert.ok(r.usage && r.todo, 'tokens and to-do list from either copy');
   }
 });
+
+test('a question stays before its reply when the copies are merged, whatever the dates say', () => {
+  // The phone's question, then its reply; the computer's copy has the reply
+  // only, dated a moment before the question (another device's clock).
+  const phone = {
+    modifiedAt: 10,
+    messages: [{ id: 'm1', role: 'user', content: 'Free storage?', createdAt: 100 },
+      { id: 'r1', role: 'assistant', content: '170 GB', createdAt: 200 },
+      { id: 'm2', role: 'user', content: 'Hidden processes?', createdAt: 320 },
+      { id: 'r2', role: 'assistant', content: '', createdAt: 310, pending: true }]
+  };
+  const pc = {
+    modifiedAt: 20,
+    messages: [phone.messages[0], phone.messages[1], { id: 'r2', role: 'assistant', content: 'Here is what runs.', createdAt: 310, pending: false, mirrored: true }]
+  };
+  for (const merged of [mergeChats(phone, pc), mergeChats(pc, phone)]) {
+    assert.deepStrictEqual(merged.messages.map((m) => m.id), ['m1', 'r1', 'm2', 'r2']);
+  }
+  // Messages each device added on its own after the same one go in time order.
+  const a = { modifiedAt: 10, messages: [{ id: 'x', role: 'user', content: 'x', createdAt: 1 }, { id: 'a', role: 'user', content: 'a', createdAt: 5 }] };
+  const b = { modifiedAt: 20, messages: [{ id: 'x', role: 'user', content: 'x', createdAt: 1 }, { id: 'b', role: 'user', content: 'b', createdAt: 3 }, { id: 'c', role: 'user', content: 'c', createdAt: 9 }] };
+  assert.deepStrictEqual(mergeChats(a, b).messages.map((m) => m.id), ['x', 'b', 'a', 'c']);
+});
