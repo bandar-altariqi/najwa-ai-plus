@@ -1516,12 +1516,12 @@ function agentEvent(chat, msg, evt) {
     if (step && (step.status === 'sent' || step.status === 'sending')) step.status = 'read';
   } else if (evt.kind === 'tool') {
     msg.tools = msg.tools || [];
-    const known = evt.id && msg.tools.find((t) => t.id === evt.id);
+    const known = toolStepFor(msg.tools, evt);
     if (known) {
       known.status = evt.status || known.status;
       if (evt.relabel && evt.label) known.label = String(evt.label).slice(0, 200);
     }
-    else if (evt.status !== 'completed') msg.tools.push({ id: evt.id || uid(), emoji: evt.emoji || '', label: String(evt.label || evt.tool || 'tool').slice(0, 200), status: evt.status || 'running' });
+    else if (evt.status !== 'completed') msg.tools.push({ id: evt.id || uid(), tool: evt.tool ? String(evt.tool).slice(0, 80) : undefined, emoji: evt.emoji || '', label: String(evt.label || evt.tool || 'tool').slice(0, 200), status: evt.status || 'running' });
   } else if (evt.kind === 'approval') {
     msg.approvals = msg.approvals || [];
     const origin = evt.origin && evt.origin.id ? { id: String(evt.origin.id), name: String(evt.origin.name || 'another device').slice(0, 60), computer: !!evt.origin.computer } : null;
@@ -1634,6 +1634,19 @@ async function answerFromNotification({ chatId, runId, choice } = {}) {
     await answerApproval(chat, msg, a, ok);
     return;
   }
+}
+
+// A tool step's update: by its id; a finish that comes without one (Hermes 1.0.3
+// sends some steps without their tool_call_id) closes the oldest running step of
+// that tool, or else the oldest running step.
+function toolStepFor(tools, evt) {
+  if (evt.id) {
+    const known = tools.find((t) => t.id === evt.id);
+    if (known || evt.status !== 'completed') return known || null;
+  }
+  if (evt.status !== 'completed') return null;
+  const running = tools.filter((t) => t.status === 'running' && !t.steer);
+  return running.find((t) => evt.tool && t.tool === evt.tool) || running[0] || null;
 }
 
 // What the agent did (tools) and what it asked (approvals), above its answer.

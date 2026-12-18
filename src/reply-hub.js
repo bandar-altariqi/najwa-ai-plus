@@ -27,6 +27,19 @@
 'use strict';
 
 // Models on the user's own server, whose context is often small.
+// A tool step's update: by its id; a finish that comes without one (Hermes 1.0.3
+// sends some steps without their tool_call_id) closes the oldest running step of
+// that tool, or else the oldest running step. (The same as renderer/app.js.)
+function toolStepFor(tools, evt) {
+  if (evt.id) {
+    const known = tools.find((t) => t.id === evt.id);
+    if (known || evt.status !== 'completed') return known || null;
+  }
+  if (evt.status !== 'completed') return null;
+  const running = tools.filter((t) => t.status === 'running' && !t.steer);
+  return running.find((t) => evt.tool && t.tool === evt.tool) || running[0] || null;
+}
+
 const LOCAL_PROVIDERS = ['ollama', 'openaiCompatible'];
 
 const Lease = require('./lease');
@@ -231,12 +244,12 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
       info(evt) {
         if (over || !evt) return;
         if (evt.kind === 'tool') {
-          const known = evt.id && tools.find((x) => x.id === evt.id);
+          const known = toolStepFor(tools, evt);
           if (known) {
             known.status = evt.status || known.status;
             if (evt.relabel && evt.label) known.label = String(evt.label).slice(0, 200);
           } else if (evt.status !== 'completed') {
-            tools.push({ id: evt.id || `${tools.length}`, emoji: evt.emoji || '', label: String(evt.label || evt.tool || 'tool').slice(0, 200), status: evt.status || 'running' });
+            tools.push({ id: evt.id || `${tools.length}`, tool: evt.tool ? String(evt.tool).slice(0, 80) : undefined, emoji: evt.emoji || '', label: String(evt.label || evt.tool || 'tool').slice(0, 200), status: evt.status || 'running' });
           }
         } else if (evt.kind === 'approval' && evt.runId) {
           const a = {
@@ -407,4 +420,4 @@ function createReplyHub({ storage, name = () => 'this computer', notify = () => 
   return { claim, holder, remoteChat, watch, announce, answered, watching: () => watchers.size };
 }
 
-module.exports = { createReplyHub };
+module.exports = { createReplyHub, toolStepFor };

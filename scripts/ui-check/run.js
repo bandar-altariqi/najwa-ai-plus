@@ -261,6 +261,32 @@ const srv = http.createServer((req, res) => {
   out(`a long message is a rounded box, not a circle (${JSON.stringify(shape)})`, shape.radius === '14px' && shape.w > shape.h * 2);
   await page.evaluate(() => hideToast());
 
+  // --- a long link in your message wraps inside its bubble (phone width)
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wrap = await page.evaluate(() => {
+    const keep = S.current;
+    S.current = { id: 'wrap', title: 'Links', assistantId: S.settings.assistants[0].id, messages: [{ id: 'u', role: 'user', content: 'These need updating:\nhttps://www.example.com/content/dam/portal/guides/SelfServicePortalUserGuideAR.pdf', createdAt: Date.now() }] };
+    renderChat();
+    const c = document.querySelector('.msg.user .content').getBoundingClientRect();
+    const r = { left: Math.round(c.left), right: Math.round(c.right), page: document.documentElement.scrollWidth };
+    S.current = keep; renderChat();
+    return r;
+  });
+  out(`a long link in your message wraps inside the bubble (${JSON.stringify(wrap)})`, wrap.left >= 0 && wrap.right <= 390 && wrap.page <= 390);
+  await page.setViewportSize({ width: 1100, height: 750 });
+
+  // --- computer: the same floating header as the phone
+  const desk = await page.evaluate(() => {
+    const r = (q) => document.querySelector(q).getBoundingClientRect();
+    const main = r('#main'); const pill = r('.title-pill'); const menu = r('#toggleSidebarBtn'); const acts = r('.topbar-controls');
+    const shown = (q) => getComputedStyle(document.querySelector(q)).display !== 'none';
+    return { centred: Math.abs((pill.left + pill.right) / 2 - (main.left + main.right) / 2) < 3, menu: Math.round(menu.width), round: getComputedStyle(document.querySelector('#toggleSidebarBtn')).borderRadius === '50%',
+      pillsHeight: Math.round(acts.height), selects: shown('#assistantSelect') && shown('#modelSelect') && !shown('#modelBtn'), absolute: getComputedStyle(document.querySelector('#topbar')).position === 'absolute' };
+  });
+  out(`computer: a round menu button, the title pill centred with the assistant and model, the actions in a pill (${JSON.stringify(desk)})`,
+    desk.centred && desk.menu === 46 && desk.round && desk.pillsHeight >= 44 && desk.selects && desk.absolute);
+  await page.screenshot({ path: path.join(SHOTS, 'header-desktop.png') });
+
   // --- phone: windows are sheets from the bottom
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.getElementById('input').value = ''; });
@@ -277,19 +303,16 @@ const srv = http.createServer((req, res) => {
     await page.waitForTimeout(100);
     const hd = await page.evaluate(() => {
       const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
-      const menu = r('#toggleSidebarBtn'); const more = r('#chatMenuBtn'); const title = r('#chatTitle'); const model = r('#modelBtn'); const folder = r('#projectBtn');
+      const menu = r('#toggleSidebarBtn'); const more = r('.topbar-controls'); const title = r('#chatTitle'); const model = r('#modelBtn'); const folder = r('#projectBtn');
       const round = getComputedStyle(document.querySelector('#toggleSidebarBtn')).borderRadius === '50%';
       return { menu, more, title, model, folder, round, wide: document.documentElement.scrollWidth > innerWidth, msgTop: parseFloat(getComputedStyle(document.querySelector('#messages')).paddingTop) };
     });
     const menuStart = dir === 'ltr' ? hd.menu.r < hd.title.l : hd.menu.l > hd.title.r;
     out(`phone (${dir}): round menu and options buttons either side of the title, the model under the title, nothing wider than the screen (${JSON.stringify({ menu: hd.menu, title: hd.title, model: hd.model })})`,
-      hd.round && hd.menu.w === 46 && hd.more.w === 46 && menuStart && hd.model.t >= hd.title.b - 2 && !hd.wide);
-    // Najwa AI Plus: the project folder is a round button beside the options,
-    // in the header's row, and the title stays centred between the buttons.
-    const beside = dir === 'ltr' ? hd.title.r <= hd.folder.l && hd.folder.r <= hd.more.l : hd.title.l >= hd.folder.r && hd.folder.l >= hd.more.r;
-    const between = dir === 'ltr' ? (hd.menu.r + hd.folder.l) / 2 : (hd.folder.r + hd.menu.l) / 2;
-    out(`phone (${dir}): the project folder is a round button beside the options, the title centred between (${JSON.stringify(hd.folder)})`,
-      hd.folder.w === 46 && hd.folder.h === 46 && Math.abs(hd.folder.t - hd.menu.t) <= 1 && beside && Math.abs((hd.title.l + hd.title.r) / 2 - between) < 4);
+      hd.round && hd.menu.w === 46 && hd.more.h >= 44 && menuStart && hd.model.t >= hd.title.b - 2 && Math.abs((hd.title.l + hd.title.r) / 2 - 195) < 3 && !hd.wide);
+    // Najwa AI Plus: the project folder, a round button in the actions' pill.
+    out(`phone (${dir}): the project folder is a round button in the actions' pill (${JSON.stringify(hd.folder)})`,
+      hd.folder.w === 38 && hd.folder.h === 38 && hd.folder.l >= hd.more.l && hd.folder.r <= hd.more.r);
     out(`phone (${dir}): the chat starts below the header (${hd.msgTop}px ≥ ${hd.model.b}px)`, hd.msgTop >= hd.model.b);
     await page.screenshot({ path: path.join(SHOTS, `header-phone-${dir}.png`) });
   }

@@ -213,8 +213,11 @@ input, progress { accent-color: var(--accent-solid); }
 .sidebar-head { padding: 16px 12px 10px; display: grid; gap: 10px; }
 /* The app's name on a soft card: the logo with a shadow, "Najwa" in bold,
    "AI" in a violet pill (the logo's violet; Najwa AI's is navy) and "Plus"
-   in the logo's rose. */
+   in a rose pill under it. The card is only as wide as them. */
 .brand {
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -316,37 +319,95 @@ input, progress { accent-color: var(--accent-solid); }
 
 /* ---------- main ---------- */
 
-#main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 
+/* The header floats over the chat, which fades out under it, on every
+   screen: a round menu button, the chat's title with its assistant and model
+   under it in a pill in the middle, and the actions in a pill of their own,
+   on frosted glass. In Arabic the sides swap. Phones adjust it below. */
 #topbar {
-  display: flex;
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-bottom: 1px solid transparent;
-  min-height: 58px;
+  column-gap: 10px;
+  padding-block: 10px 22px;
+  padding-inline: 16px;
+  background: linear-gradient(var(--bg) 50%, transparent);
+  background: linear-gradient(var(--bg) 50%, color-mix(in srgb, var(--bg) 0%, transparent));
+  pointer-events: none;
 }
-#chatTitle {
-  flex: 1 1 auto;
+#topbar > * { pointer-events: auto; }
+#topbar button { -webkit-tap-highlight-color: transparent; }
+/* Frosted glass, for the buttons and pills that float. */
+#toggleSidebarBtn, .title-pill, .topbar-controls {
+  background: var(--bg-elev);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+}
+#toggleSidebarBtn { justify-self: start; width: 46px; height: 46px; }
+.title-pill {
   min-width: 0;
-  text-align: start;
+  max-width: 640px;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: 6px 4px;
+  padding-inline: 20px;
+  border-radius: 999px;
+}
+/* The title: one line, centred; the full title shows when renaming. */
+#chatTitle {
+  max-width: 100%;
   margin: 0;
+  text-align: center;
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.3;
   letter-spacing: -0.005em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: text;
 }
-.topbar-controls { display: flex; align-items: center; gap: 6px; }
+.pill-sub { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; max-width: 100%; }
 #modelSelect { max-width: 260px; min-width: 0; text-overflow: ellipsis; }
 #assistantSelect { max-width: 170px; }
+/* The actions (refresh the model list, the chat's options), together. */
+.topbar-controls { justify-self: end; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; }
+.topbar-controls .icon-btn { width: 38px; height: 38px; border-radius: 50%; color: var(--text); display: grid; place-items: center; padding: 0; }
+/* Najwa AI Plus: the project folder, first in the actions' pill, with its
+   name on a computer (only its icon on phones); tinted while the chat works
+   in a folder. */
+#topbar .topbar-controls .project-btn {
+  height: 38px;
+  max-width: 240px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background-color: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#topbar .topbar-controls .project-btn:hover { background-color: var(--bg-hover); }
+#topbar .topbar-controls .project-label { overflow: hidden; text-overflow: ellipsis; }
 
 /* Up and down only: nothing in a chat may be wider than the screen (code
    blocks and tables scroll on their own), so the chat can't be dragged
    sideways (iPhone let it be, then sprang it back). */
-#messages { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 28px 20px 12px; }
+#messages { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 92px 20px 12px; }
 .msg-wrap { max-width: 768px; margin: 0 auto; }
 
 .msg { display: flex; gap: 14px; margin-bottom: 34px; }
@@ -360,12 +421,14 @@ input, progress { accent-color: var(--accent-solid); }
    no avatar; the time shows when you point at it. */
 .msg.user { justify-content: flex-end; margin-bottom: 18px; }
 .msg.user .avatar { display: none; }
-.msg.user .body { flex: 0 1 auto; max-width: min(85%, 640px); display: flex; flex-direction: column; align-items: flex-end; }
+.msg.user .body { flex: 0 1 auto; min-width: 0; max-width: min(85%, 640px); display: flex; flex-direction: column; align-items: flex-end; }
 /* Its time is in the row of buttons under the bubble (app.js: .when). */
 .msg.user .meta { display: none; }
 .msg.user .actions { margin-top: 4px; align-items: center; }
 .msg .actions .when { font-size: 12px; color: var(--text-faint); padding: 0 6px; white-space: nowrap; }
-.msg.user .content { background: var(--bg-user); padding: 10px 16px; border-radius: 20px; white-space: pre-wrap; word-wrap: break-word; }
+/* Long links and file paths wrap inside the bubble (break-word would let one
+   stretch it past the screen). */
+.msg.user .content { max-width: 100%; background: var(--bg-user); padding: 10px 16px; border-radius: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.assistant .content { font-family: var(--font-read); font-size: 16.5px; line-height: 1.65; }
 .msg.assistant .content :is(table, th, td) { font-size: 15px; }
 .msg .content { overflow-wrap: anywhere; }
@@ -665,7 +728,7 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
 .icon-btn svg { display: block; margin: auto; }
 /* The header's menu and options buttons: round, with thin-line icons. */
-#toggleSidebarBtn, #chatMenuBtn { border-radius: 50%; color: var(--text); display: grid; place-items: center; padding: 0; }
+#toggleSidebarBtn { border-radius: 50%; color: var(--text); display: grid; place-items: center; padding: 0; }
 
 .input, .select, textarea.input {
   border: 1px solid var(--border);
@@ -742,8 +805,19 @@ select.select {
 .pick-row[aria-current="true"] .pick-check { visibility: visible; }
 .pick-row.custom { color: var(--text-dim); }
 
-/* The top bar's pickers are quiet until pointed at. */
-#topbar .select { border-color: transparent; background-color: transparent; font-weight: 500; }
+/* The assistant and model pickers, small and quiet under the title. */
+#topbar .select {
+  border-color: transparent;
+  background-color: transparent;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-dim);
+  padding-block: 2px;
+  padding-inline: 8px 22px;
+  border-radius: 999px;
+  background-position: right 6px center;
+}
+[dir="rtl"] #topbar .select { padding-inline: 8px 22px; background-position: left 6px center; }
 #topbar .select:hover, #topbar .select:focus-visible { background-color: var(--bg-hover); }
 #topbar .select:focus { box-shadow: none; }
 #topbar .select:focus-visible { box-shadow: var(--ring); }
@@ -965,105 +1039,18 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
   }
   .chat-item { padding: 10px; }
 
-  #main { position: relative; }
-  /* The header floats over the chat, which fades out under it: a round
-     menu button, the chat's title with its model under it in a pill, and a
-     round options button, on frosted glass. In Arabic the sides swap. */
-  #topbar {
-    position: absolute;
-    top: 0;
-    inset-inline: 0;
-    z-index: 10;
-    display: grid;
-    /* Plus: menu | space | the pill | space | project | options, so the pill
-       stays between the buttons and the two on one side sit together. */
-    grid-template-columns: 46px 1fr minmax(0, max-content) 1fr 46px 46px;
-    grid-template-rows: auto auto;
-    justify-content: space-between;
-    align-items: center;
-    column-gap: 8px;
-    row-gap: 0;
-    min-height: 0;
-    padding-block: 8px 20px;
-    padding-inline: 12px;
-    background: linear-gradient(var(--bg) 50%, transparent);
-    background: linear-gradient(var(--bg) 50%, color-mix(in srgb, var(--bg) 0%, transparent));
-    pointer-events: none;
-  }
-  #topbar > *, .topbar-controls > * { pointer-events: auto; }
-  .topbar-controls { display: contents; }
-  /* The pill behind the title and the model (a grid item of its own). */
-  #topbar::before {
-    content: '';
-    grid-column: 3;
-    grid-row: 1 / 3;
-    align-self: stretch;
-    background: var(--bg-elev);
-    background: var(--glass);
-    border: 1px solid var(--glass-border);
-    border-radius: 999px;
-    box-shadow: var(--shadow-sm);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4);
-    backdrop-filter: blur(18px) saturate(1.4);
-    z-index: -1;
-  }
-  #toggleSidebarBtn, #chatMenuBtn {
-    width: 46px;
-    height: 46px;
-    background: var(--bg-elev);
-    background: var(--glass);
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--shadow-sm);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4);
-    backdrop-filter: blur(18px) saturate(1.4);
-  }
-  #toggleSidebarBtn { grid-column: 1; grid-row: 1 / 3; }
-  .menu-wrap { grid-column: 6; grid-row: 1 / 3; }
-  /* Najwa AI Plus: the project folder, a round button beside the options
-     (just its icon; tinted while the chat works in a folder). */
-  #topbar .project-btn {
-    grid-column: 5;
-    grid-row: 1 / 3;
-    width: 46px;
-    height: 46px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    font-size: 19px;
-    background: var(--bg-elev);
-    background: var(--glass);
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--shadow-sm);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4);
-    backdrop-filter: blur(18px) saturate(1.4);
-  }
-  #topbar .project-btn.on { background: var(--accent-soft); border-color: var(--accent); }
-  #topbar .project-label { display: none; }
-  /* The title: one line, centred; the full title shows when renaming. */
-  #chatTitle {
-    grid-column: 3;
-    grid-row: 1;
-    text-align: center;
-    font-size: 15px;
-    line-height: 1.3;
-    padding-block: 7px 0;
-    padding-inline: 22px;
-  }
+  /* Phones: closer to the edges, the model alone under the title (a button
+     opening the app's own list), and only the options button on the right. */
+  #topbar { padding-block: 8px 20px; padding-inline: 12px; }
+  .title-pill { max-width: 100%; padding-inline: 16px; }
   #assistantSelect, #refreshModelsBtn { display: none; }
-  /* The model under the title: a button opening the app's own list. */
   #modelSelect { display: none; }
-  .model-btn {
-    display: inline-flex;
-    grid-column: 3;
-    grid-row: 2;
-    justify-self: center;
-    padding-block: 1px 8px;
-    padding-inline: 8px;
-    font-size: 12.5px;
-  }
-  #topbar button { -webkit-tap-highlight-color: transparent; }
+  .model-btn { display: inline-flex; padding-block: 1px 4px; padding-inline: 8px; font-size: 12.5px; }
+  .topbar-controls { padding: 3px; }
   .icon-btn { width: 40px; height: 40px; font-size: 18px; }
+  .topbar-controls .icon-btn { width: 38px; height: 38px; }
+  #topbar .topbar-controls .project-btn { width: 38px; padding: 0; justify-content: center; font-size: 17px; }
+  #topbar .project-label { display: none; }
 
   /* Room at the top for the floating header. */
   #messages { padding: 84px 12px 8px; }

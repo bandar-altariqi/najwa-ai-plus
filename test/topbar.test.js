@@ -2,8 +2,9 @@
 // Licensed under the Najwa AI License (see LICENSE): non-commercial use only;
 // keep the Najwa AI name and the "Najwa AI by Bandar Altariqi" credit; no rebranding.
 
-// The chat header: on phones it floats over the chat (round buttons, the
-// title and model in a pill), and the layout uses logical properties so RTL works.
+// The chat header floats over the chat on every screen (round buttons, the
+// title with its assistant and model in a pill), and the layout uses logical
+// properties so RTL works.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -19,37 +20,31 @@ function block(selector, from = 0) {
   return css.slice(i, css.indexOf('}', i));
 }
 
-test('the title can shrink (min-width 0) and is start-aligned', () => {
+test('the title is centred in its pill, on one line, and can shrink', () => {
   const b = block('#chatTitle {');
-  assert.match(b, /min-width:\s*0/);
-  assert.match(b, /flex:\s*1 1 auto/);
-  assert.match(b, /text-align:\s*start/);
+  assert.match(b, /max-width:\s*100%/);
+  assert.match(b, /text-align:\s*center/);
+  assert.match(b, /text-overflow:\s*ellipsis/);
+  assert.match(block('.title-pill {'), /min-width:\s*0/);
 });
 
-test('on phones the header floats over the chat: round buttons and a pill with the title and model', () => {
-  const phones = css.indexOf('@media (max-width: 700px)');
-  const top = block('#topbar {', phones);
+test('the header floats over the chat on every screen: a round menu button, a pill with the title, assistant and model, and the actions', () => {
+  const top = block('#topbar {');
   assert.match(top, /position:\s*absolute/);
   assert.match(top, /inset-inline:\s*0/);
-  // Najwa AI Plus: menu | space | the pill | space | project folder | options.
-  assert.match(top, /grid-template-columns:\s*46px 1fr minmax\(0, max-content\) 1fr 46px 46px/);
-  const folder = block('#topbar .project-btn {', phones);
-  assert.match(folder, /grid-column:\s*5/);
-  assert.match(folder, /border-radius:\s*50%/);
-  assert.match(block('#topbar .project-label {', phones), /display:\s*none/);
-  // The pill spans the title's row and the model's row, behind them.
-  const pill = block('#topbar::before {', phones);
-  assert.match(pill, /grid-row:\s*1 \/ 3/);
-  assert.match(pill, /border-radius:\s*999px/);
-  assert.match(pill, /backdrop-filter/);
-  assert.match(block('#chatTitle {', phones), /grid-row:\s*1[;\s]/);
-  // The model under it is a button opening the app's own list, not the system's <select> box.
+  assert.match(top, /grid-template-columns:\s*minmax\(max-content, 1fr\) minmax\(0, auto\) minmax\(max-content, 1fr\)/);
+  assert.match(css, /#toggleSidebarBtn, \.title-pill, \.topbar-controls \{[^}]*backdrop-filter/);
+  assert.match(block('.title-pill {'), /border-radius:\s*999px/);
+  assert.match(block('#toggleSidebarBtn {'), /width:\s*46px/);
+  assert.match(block('#messages {'), /padding:\s*92px/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.match(html, /<div class="title-pill">\s*<h1 id="chatTitle"[^>]*>New chat<\/h1>\s*<div class="pill-sub">\s*<select id="assistantSelect"[^>]*><\/select>\s*<select id="modelSelect"/);
+  // Phones: the model alone, as a button opening the app's own list.
+  const phones = css.indexOf('@media (max-width: 700px)');
   assert.match(block('#modelSelect {', phones), /display:\s*none/);
-  assert.match(block('.model-btn {', phones), /grid-row:\s*2/);
-  assert.match(app, /el\.modelBtn\.addEventListener\('click', \(\) => openSelectSheet\(el\.modelSelect/);
-  assert.match(block('#toggleSidebarBtn, #chatMenuBtn {', phones), /width:\s*46px/);
-  // The chat starts below it.
+  assert.match(block('.model-btn {', phones), /display:\s*inline-flex/);
   assert.match(block('#messages {', phones), /padding:\s*84px/);
+  assert.match(app, /el\.modelBtn\.addEventListener\('click', \(\) => openSelectSheet\(el\.modelSelect/);
   // One layout for every phone width: no separate narrow-phone header.
   assert.doesNotMatch(css, /@media \(max-width: 480px\)/);
 });
@@ -86,4 +81,15 @@ test('the app name shows "AI" in a pill of its own, read left to right', () => {
   // "Plus" in a rose pill of its own.
   assert.match(block('.brand-plus {'), /border-radius:\s*999px/);
   assert.match(block('.brand-plus {'), /#f7b7a8/);
+  // The name's card is only as wide as the logo and the name.
+  assert.match(block('.brand {'), /width:\s*max-content/);
+});
+
+test('Najwa AI Plus: the project folder is first in the actions\' pill, its name hidden on phones', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.match(html, /<div class="topbar-controls">\s*<button id="projectBtn"[^>]*>[\s\S]*?<\/button>\s*<button id="refreshModelsBtn"/);
+  assert.match(block('#topbar .topbar-controls .project-btn {'), /border-radius:\s*999px/);
+  const phones = css.indexOf('@media (max-width: 700px)');
+  assert.match(block('#topbar .topbar-controls .project-btn {', phones), /width:\s*38px/);
+  assert.match(block('#topbar .project-label {', phones), /display:\s*none/);
 });

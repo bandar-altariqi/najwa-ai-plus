@@ -8,6 +8,23 @@ name: Android app (Plus)
 on:
   push:
     branches: ['main']
+    paths-ignore:
+      # Changes that aren't part of the app (the website, docs, store
+      # pictures, the README's pictures and the demo video) build nothing:
+      # a release goes out only when the app itself changed.
+      - 'site/**'
+      - 'docs/**'
+      - 'fastlane/**'
+      - 'README.md'
+      - 'PRIVACY.md'
+      - 'CLAUDE.md'
+      - 'scripts/readme-images/**'
+      - 'scripts/demo-video/**'
+      - '.claude/**'
+      # Only the iPhone or the computer app.
+      - 'ios/**'
+      - 'main.js'
+      - 'preload.js'
   workflow_dispatch:
 
 # A newer push replaces a build still running.
