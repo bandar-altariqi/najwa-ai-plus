@@ -255,7 +255,7 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
       await write({ t: 'done', result: result === undefined ? null : result });
     } catch (err) {
       emit.flush();
-      await write({ t: 'error', message: err.message || String(err), ...(err.code === 'busy' ? { code: 'busy' } : {}) });
+      await write({ t: 'error', message: err.message || String(err), ...(err.code === 'busy' || err.code === 'missing' ? { code: err.code } : {}) });
     } finally {
       clearInterval(beat);
     }

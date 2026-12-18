@@ -214,6 +214,13 @@ contextBridge.exposeInMainWorld('balimda', {
   web: {
     read: invoke('web:read')
   },
+  // Files an agent named in its reply: { ok } or { error }.
+  files: {
+    open: invoke('files:open'),
+    show: invoke('files:show'),
+    save: invoke('files:save'),
+    picture: invoke('files:picture')
+  },
   connectors: {
     test: invoke('connectors:test')
   },

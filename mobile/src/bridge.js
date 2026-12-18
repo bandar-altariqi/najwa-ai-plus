@@ -273,6 +273,22 @@ async function shareFile(fileName, text, mime) {
   return { filePath: fileName };
 }
 
+// A file from the computer (base64), handed to the phone's share sheet: open
+// it in another app (Word, a PDF reader) or save it to Files or Drive.
+async function shareBinary(fileName, base64, mime) {
+  if (!isNative) {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return;
+  }
+  const written = await Filesystem.writeFile({ path: fileName, data: base64, directory: Directory.Cache });
+  await Share.share({ title: fileName, files: [written.uri] });
+}
+
 function pickTextFile(accept) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
@@ -473,6 +489,30 @@ window.balimda = {
     test: (c) => (c && c.kind === 'command'
       ? Promise.resolve({ ok: false, error: 'Programs only run in the desktop app.' })
       : connectorsHub.test(c))
+  },
+  // Files an agent named in its reply, fetched through the computer that has
+  // them (src/remote.js): { ok } or { error }.
+  files: {
+    open: async (path) => {
+      try {
+        const f = await computers.file(path);
+        await shareBinary(f.name, f.data, f.mime);
+        return { ok: true };
+      } catch (err) {
+        if (/cancel/i.test(String(err && err.message))) return { canceled: true };
+        return { error: err.message || String(err) };
+      }
+    },
+    // A picture Hermes made (a MEDIA: path in its reply), to show in the chat.
+    picture: async (path) => {
+      try {
+        const f = await computers.file(path);
+        if (!/^image\//.test(f.mime)) return { error: `Couldn't open the file: ${f.name}` };
+        return { ok: true, src: `data:${f.mime};base64,${f.data}` };
+      } catch (err) {
+        return { error: err.message || String(err) };
+      }
+    }
   },
   ai: {
     async models(providerId) {

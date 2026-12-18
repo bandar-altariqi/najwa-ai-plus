@@ -28,14 +28,29 @@
   // in a file extension, so it can have spaces.)
   const MEDIA_TAG = /[`"'*_]{0,3}MEDIA:\s*(`[^`\n]+?`|"[^"\n]+?"|'[^'\n]+?'|(?:~\/|\/|[A-Za-z]:[\/\\])\S+?(?:[^\S\n]+\S+?)*?\.[A-Za-z0-9]{2,5}(?=[\s`"'*_,;:)\]}]|\.(?:\s|$)|$))[`"'*_]{0,3}/g;
 
-  // MEDIA: tags -> a short note with the file's name (the app can't open
-  // files on Hermes' computer).
-  function mediaNotes(md) {
+  const unquote = (path) => path.replace(/^[`"']|[`"']$/g, '');
+  // Pictures the app can show (fetched from the computer, see app.js).
+  const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+
+  // MEDIA: tags -> a short note with the file's name. With { pictures: false }
+  // a picture's tag is left out (the app shows the picture itself).
+  function mediaNotes(md, { pictures = true } = {}) {
     return String(md || '').replace(MEDIA_TAG, (_, path) => {
-      const name = path.replace(/^[`"']|[`"']$/g, '').split(/[\/\\]/).pop();
+      const name = unquote(path).split(/[\/\\]/).pop();
+      if (!pictures && PICTURE.test(name) && /^(~\/|\/)/.test(unquote(path))) return '';
       const icon = /\.(png|jpe?g|gif|webp|bmp|svg|heic)$/i.test(name) ? '🖼' : '📎';
       return `${icon} *On the Hermes computer:* \`${name.replace(/`/g, '')}\``;
     });
+  }
+
+  // The pictures a reply's MEDIA: tags name (paths on Hermes' computer), once each.
+  function mediaPictures(md) {
+    const out = [];
+    for (const m of String(md || '').matchAll(MEDIA_TAG)) {
+      const p = unquote(m[1]);
+      if (PICTURE.test(p) && /^(~\/|\/)/.test(p) && !out.includes(p)) out.push(p);
+    }
+    return out;
   }
 
   // Markdown -> text to read aloud.
@@ -128,7 +143,7 @@
     return s.slice(0, cut);
   }
 
-  const api = { languageOf, speakable, nextChunk, shownWhileWriting, mediaNotes };
+  const api = { languageOf, speakable, nextChunk, shownWhileWriting, mediaNotes, mediaPictures };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpeechText = api;
 })(typeof window !== 'undefined' ? window : globalThis);

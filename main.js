@@ -21,6 +21,7 @@ const { linkKey } = require('./src/remote');
 const { startRemoteServer, localAddresses } = require('./src/remote-server');
 const { createVoice } = require('./src/voice-desktop');
 const { readLink } = require('./src/link-reader');
+const agentFiles = require('./src/agent-files-desktop');
 const { chatWithTools, combineTools, fitToContext, TOOL_KINDS } = require('./src/tool-chat');
 const { connectorHub, connectorsNote, capabilitiesNote, urlOf } = require('./src/connectors');
 const { connectorInstaller } = require('./src/connector-installer');
@@ -617,6 +618,8 @@ const remoteHandlers = {
   agentProjects: async () => existingProjects(await storage.getSettings()),
   agentCheckpoints: async (msg) => checkpoints.list(String(msg.chatId || '')),
   agentUndo: async (msg) => checkpoints.undo(String(msg.chatId || ''), msg.id || null),
+  // A file an agent named in its reply, for the phone (renderer/agent-files.js).
+  file: async (msg) => agentFiles.readFile(msg.path),
   // The phone answering an agent's request for permission.
   approve: async (msg) => {
     // A connector's question this computer asked, answered from the phone.
@@ -947,6 +950,32 @@ function registerIpc() {
 
   // "Read links": a page's text for the model (src/link-reader.js).
   ipcMain.handle('web:read', (_e, url) => readLink(url));
+  // Files an agent named in its reply (renderer/agent-files.js): open, show,
+  // or save a copy. Each answers { ok } or { error } (a message for the person).
+  const onFile = (fn) => async (_e, asked) => {
+    try {
+      return { ok: true, ...(await fn(agentFiles.checkFile(asked))) };
+    } catch (err) {
+      return { error: err instanceof agentFiles.FileRefused ? err.message : `Couldn't open the file: ${err.message || err}` };
+    }
+  };
+  ipcMain.handle('files:open', onFile(async (f) => {
+    const failed = await shell.openPath(f.path);
+    if (failed) throw new agentFiles.FileRefused(`Couldn't open ${f.name}: ${failed}`);
+    return {};
+  }));
+  ipcMain.handle('files:show', onFile(async (f) => {
+    shell.showItemInFolder(f.path);
+    return {};
+  }));
+  // A picture Hermes made (a MEDIA: path in its reply), shown in the chat.
+  ipcMain.handle('files:picture', onFile(async (f) => ({ src: agentFiles.readPicture(f.path) })));
+  ipcMain.handle('files:save', onFile(async (f) => {
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, { title: tr('Save a copy'), defaultPath: path.join(app.getPath('downloads'), f.name) });
+    if (canceled || !filePath) return { canceled: true };
+    await fs.promises.copyFile(f.path, filePath);
+    return { filePath };
+  }));
 
   // Settings → Connectors: "Test" connects and lists the tools.
   ipcMain.handle('connectors:test', (_e, c) => connectors.test(c));

@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { languageOf, speakable, nextChunk, shownWhileWriting, mediaNotes } = require('../renderer/speech-text.js');
+const { languageOf, speakable, nextChunk, shownWhileWriting, mediaNotes, mediaPictures } = require('../renderer/speech-text.js');
 
 test('languageOf picks the script most letters are in', () => {
   assert.strictEqual(languageOf('مرحبا، كيف حالك؟'), 'ar');
@@ -136,4 +136,13 @@ test('mediaNotes: Hermes MEDIA: paths become a note with the file name', () => {
   assert.equal(mediaNotes('No media here: MEDIA is a word.'), 'No media here: MEDIA is a word.');
   // Not read aloud.
   assert.equal(speakable('MEDIA:/home/me/shot.png\n\nTaken just now.'), 'Taken just now.');
+});
+
+test('mediaPictures: the pictures a reply names, shown instead of their note', () => {
+  const reply = 'MEDIA:/home/me/.hermes/cache/images/tv.png\n\nAnd `MEDIA:/tmp/a b.jpg`, **MEDIA:~/out/report.pdf**, MEDIA:/home/me/.hermes/cache/images/tv.png again.';
+  assert.deepStrictEqual(mediaPictures(reply), ['/home/me/.hermes/cache/images/tv.png', '/tmp/a b.jpg']);
+  assert.equal(mediaNotes(reply, { pictures: false }),
+    '\n\nAnd , 📎 *On the Hermes computer:* `report.pdf`,  again.');
+  // A Windows path or another kind isn't fetched.
+  assert.deepStrictEqual(mediaPictures('MEDIA:C:\\x\\a.png MEDIA:/home/me/a.svg'), []);
 });

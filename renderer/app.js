@@ -1038,6 +1038,7 @@ function renderMessage(chat, msg, index) {
       msg.recalled && msg.recalled.length ? h('details', { class: 'agent-done recalled' },
         h('summary', { text: `Used ${msg.recalled.length} earlier chat${msg.recalled.length === 1 ? '' : 's'}` }),
         ...msg.recalled.map((r) => h('a', { href: '#', dir: 'auto', text: r.title, onclick: (e) => { e.preventDefault(); openChat(r.chatId); } }))) : null,
+      !isUser && !msg.pending ? agentFileList(msg) : null,
       msg.error ? h('div', { class: 'error', text: msg.error }) : null,
       msg.notice ? h('div', { class: 'msg-notice', text: msg.notice }) : null,
       msg.pending ? null : actions));
@@ -1184,9 +1185,13 @@ function fillContent(container, msg) {
   // While a reply is being written, show it as the reply style setting says
   // (by default a sentence at a time). The finished reply is shown whole.
   const shown = msg.pending ? SpeechText.shownWhileWriting(answer, S.settings.replyStyle) : answer;
-  const body = renderMarkdown(SpeechText.mediaNotes(shown));
+  // A finished reply's MEDIA: pictures are shown (fetched from the computer)
+  // instead of a note with their names.
+  const media = !msg.pending && api.files && api.files.picture ? SpeechText.mediaPictures(shown) : [];
+  const body = renderMarkdown(SpeechText.mediaNotes(shown, { pictures: !media.length }));
   if (msg.pending) body.classList.add('typing');
   container.append(...body.childNodes.length ? [body] : []);
+  if (media.length) container.append(h('div', { class: 'media-pictures' }, media.map(mediaPicture)));
   if (msg.pending && !shown.trim() && (thinking == null || done) && !(msg.tools && msg.tools.length)) {
     container.append(h('span', { class: 'typing' }));
     if (msg.waiting && msg.model) {
@@ -2252,6 +2257,46 @@ function fileChip(f, onRemove) {
     onRemove ? h('button', { class: 'file-remove', title: 'Remove', 'aria-label': `Remove ${f.name}`, text: '×', onclick: onRemove }) : null);
 }
 
+// Files an agent made on the computer and named in its reply (Hermes can't
+// send the file itself): each with Open, Show in folder and Save a copy on
+// the computer, or Open or save on the phone, which gets it through the
+// computer (renderer/agent-files.js).
+function agentFileList(msg) {
+  if (!api.files || typeof AgentFiles === 'undefined') return null;
+  const paths = AgentFiles.filePaths(msg.content);
+  if (!paths.length) return null;
+  const icon = (p) => {
+    const ext = AgentFiles.extOf(p);
+    return /^(png|jpe?g|gif|webp)$/.test(ext) ? '🖼' : /^(xlsx?|ods|csv)$/.test(ext) ? '📊' : /^(pptx?|odp)$/.test(ext) ? '📽' : ext === 'zip' ? '🗜' : '📄';
+  };
+  const named = (p) => { try { return decodeURIComponent(AgentFiles.nameOf(p)); } catch { return AgentFiles.nameOf(p); } };
+  const action = (label, run, p) => h('button', {
+    class: 'agent-file-btn',
+    text: label,
+    onclick: async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      if (S.info.mobile) toast('Getting the file from your computer…', 3000);
+      try {
+        const r = await run(p);
+        if (r && r.error) toast(r.error, 8000);
+      } catch (err) {
+        toast(`Couldn't open the file: ${errorText(err)}`, 8000);
+      } finally {
+        b.disabled = false;
+      }
+    }
+  });
+  return h('div', { class: 'agent-files' }, paths.map((p) => h('div', { class: 'agent-file', title: p },
+    h('span', { class: 'agent-file-icon', text: icon(p) }),
+    h('span', { class: 'agent-file-label' },
+      h('span', { class: 'agent-file-name', dir: 'ltr', translate: 'no', text: named(p) }),
+      h('span', { class: 'agent-file-folder', dir: 'ltr', translate: 'no', text: AgentFiles.folderOf(p) })),
+    h('span', { class: 'agent-file-actions' }, S.info.mobile
+      ? [action('Open or save', api.files.open, p)]
+      : [action('Open', api.files.open, p), action('Show in folder', api.files.show, p), action('Save a copy', api.files.save, p)]))));
+}
+
 function showFile(f) {
   openModal({ title: f.name, wide: true, body: h('pre', { class: 'file-view', dir: 'ltr', text: f.text + (f.cut ? '\n\n[… the rest of the file was too long to attach]' : '') }) });
 }
@@ -2278,6 +2323,42 @@ function drawPictures() {
 
 // A message's pictures (only data: images are shown, whatever a synced chat holds).
 const picturesOf = (msg) => (Array.isArray(msg.images) ? msg.images : []).filter((u) => typeof u === 'string' && u.startsWith('data:image/'));
+
+// Pictures Hermes made, by their path on its computer: { src } or { error },
+// or a promise while it's being fetched (from this computer, or by the phone
+// from the linked computer that has it). Kept while the app runs.
+const mediaCache = new Map();
+function mediaPicture(path) {
+  const name = (() => { try { return decodeURIComponent(AgentFiles.nameOf(path)); } catch { return AgentFiles.nameOf(path); } })();
+  const card = h('figure', { class: 'media-picture' });
+  card.dataset.path = path;
+  const fill = (node, got) => {
+    if (got && got.src) {
+      node.replaceChildren(h('img', { src: got.src, alt: name, title: 'Show larger', onclick: () => showPicture(got.src) }));
+      node.classList.remove('loading', 'failed');
+    } else {
+      node.classList.toggle('loading', !got);
+      node.classList.toggle('failed', !!got);
+      node.replaceChildren(
+        h('span', { class: 'media-picture-name', dir: 'ltr', translate: 'no', text: `🖼 ${name}` }),
+        h('span', { class: 'media-picture-note', text: got ? got.error : S.info.mobile ? 'Getting the picture from your computer…' : 'Loading the picture…' }),
+        got ? h('button', { class: 'agent-file-btn', text: 'Try again', onclick: () => { mediaCache.delete(path); fill(node, null); load(); } }) : null);
+    }
+  };
+  const load = () => {
+    if (mediaCache.has(path)) return;
+    const done = (got) => {
+      mediaCache.set(path, got);
+      for (const n of document.querySelectorAll('.media-picture')) if (n.dataset.path === path) fill(n, got);
+    };
+    mediaCache.set(path, Promise.resolve(api.files.picture(path))
+      .then((r) => done(r && r.src ? { src: r.src } : { error: (r && r.error) || 'Couldn\'t open the file.' }), (err) => done({ error: errorText(err) })));
+  };
+  const known = mediaCache.get(path);
+  fill(card, known && !(known instanceof Promise) ? known : null);
+  load();
+  return card;
+}
 
 function showPicture(src) {
   openModal({ title: 'Picture', wide: true, body: h('img', { class: 'picture-full', src, alt: 'Picture' }) });

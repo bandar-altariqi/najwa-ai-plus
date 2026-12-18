@@ -156,6 +156,56 @@ const srv = http.createServer((req, res) => {
   out(`⋯ shows Undo and Replay only with a project folder (${JSON.stringify({ plainMenu, projMenu })})`, plainMenu.every(Boolean) && projMenu.every((x) => !x));
   await page.evaluate(() => { S.current = null; });
 
+  // --- a file an agent named in its reply gets its own row with an action
+  await page.setViewportSize({ width: 390, height: 844 });
+  const agentFile = await page.evaluate(() => {
+    window.keptChat = S.current;
+    S.current = { id: 'af', title: 'Word file', assistantId: S.settings.assistants[0].id, messages: [
+      { id: 'u', role: 'user', content: 'Give it to me as Word', createdAt: Date.now() },
+      { id: 'a', role: 'assistant', content: 'Here it is:\n\n/home/me/deem_final_delivery/Deem_Data_Rights_Management_Guide_AR.docx\n\nOr the original:\n\n/home/me/deem_guides_rewritten/Deem_Data_Rights_Management_Guide_AR.docx', model: { provider: 'hermes', model: 'hermes-agent' }, createdAt: Date.now() }] };
+    renderChat();
+    const rows = [...document.querySelectorAll('.agent-file')];
+    const r = rows.length && { name: rows[0].querySelector('.agent-file-name').textContent, folders: rows.map((x) => x.querySelector('.agent-file-folder').textContent), buttons: [...rows[0].querySelectorAll('.agent-file-btn')].map((b) => b.textContent) };
+    rows[0].scrollIntoView({ block: 'center' });
+    return r;
+  });
+  await page.screenshot({ path: path.join(SHOTS, 'agent-files.png') });
+  await page.evaluate(() => { S.current = window.keptChat; renderChat(); });
+  await page.setViewportSize({ width: 1100, height: 750 });
+  out(`a file named in a reply shows with its actions and its folder (${JSON.stringify(agentFile)})`, !!agentFile && agentFile.name === 'Deem_Data_Rights_Management_Guide_AR.docx' && agentFile.buttons.length >= 1
+    && agentFile.folders.join('|') === '~/deem_final_delivery|~/deem_guides_rewritten');
+
+  // --- a picture Hermes made (MEDIA: path) is fetched and shown; one it can't get says why
+  await page.setViewportSize({ width: 390, height: 844 });
+  const media = await page.evaluate(async () => {
+    window.keptChat = S.current;
+    const keepPicture = api.files.picture;
+    const c = document.createElement('canvas'); c.width = 320; c.height = 200;
+    const g = c.getContext('2d'); g.fillStyle = '#2b4c7e'; g.fillRect(0, 0, 320, 200); g.fillStyle = '#e8a0a8'; g.fillRect(40, 40, 240, 120);
+    const png = c.toDataURL('image/png');
+    const asked = [];
+    api.files.picture = async (p) => { asked.push(p); return p.endsWith('tv.png') ? { ok: true, src: png } : { error: 'BandarPC couldn\'t be reached.' }; };
+    S.current = { id: 'media', title: 'TV', assistantId: S.settings.assistants[0].id, messages: [
+      { id: 'u', role: 'user', content: 'Take a picture of the TV', createdAt: Date.now() },
+      { id: 'a', role: 'assistant', content: 'MEDIA:/home/me/.hermes/cache/images/tv.png\n\nTaken just now.\n\nMEDIA:/home/me/.hermes/cache/images/gone.png', model: { provider: 'hermes', model: 'hermes-agent' }, createdAt: Date.now() }] };
+    renderChat();
+    await new Promise((r) => setTimeout(r, 100));
+    renderChat();   // a redraw keeps the picture (fetched once)
+    const cards = [...document.querySelectorAll('.media-picture')];
+    const r = { asked, cards: cards.map((x) => (x.querySelector('img') ? 'img' : x.classList.contains('failed') ? 'failed' : 'loading')),
+      note: (document.querySelector('.media-picture.failed .media-picture-note') || {}).textContent,
+      retry: !!document.querySelector('.media-picture.failed button'),
+      text: document.querySelector('.msg.assistant .content').textContent.includes('On the Hermes computer') };
+    (cards[0] || document.body).scrollIntoView({ block: 'start' });
+    api.files.picture = keepPicture;
+    return r;
+  });
+  await page.screenshot({ path: path.join(SHOTS, 'media-pictures.png') });
+  await page.evaluate(() => { S.current = window.keptChat; renderChat(); });
+  await page.setViewportSize({ width: 1100, height: 750 });
+  out(`a picture Hermes made shows in the reply, one it can't get says why (${JSON.stringify(media)})`,
+    media.cards.join() === 'img,failed' && media.asked.length === 2 && media.retry && /reached/.test(media.note || '') && !media.text);
+
   // --- Settings → Models: swapped prices are pointed out; Test's result is by its button
   await page.evaluate(() => {
     S.settings.providers.deepseek = { enabled: true, baseUrl: 'https://api.deepseek.com', apiKey: 'k', price: { input: 0.003, cached: 0.15 } };
