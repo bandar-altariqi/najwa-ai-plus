@@ -5302,7 +5302,9 @@ async function init() {
   S.state.reported = Report.readReported(S.state.reported);
   // Identifies this device in chats' per-device model choices (not synced).
   if (!S.state.deviceId) {
-    S.state.deviceId = uid();
+    // The app's own id when it made one meanwhile (the phone does, read in
+    // parallel above): two ids would make this device's questions look asked elsewhere.
+    S.state.deviceId = S.info.deviceId || uid();
     api.state.save({ deviceId: S.state.deviceId });
   }
   // The name, with "AI" in a pill of its own and "Plus" in rose under it, as
