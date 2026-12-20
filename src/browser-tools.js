@@ -131,7 +131,9 @@ function browsingNote(system, full) {
   const note = full
     ? 'You can use a web browser through your tools: search the web, open pages, click, type and take screenshots. Use it when the user asks about a website or something you need to look up, then answer from what you found.'
     : 'You can use a web browser through your tools: search the web and open pages (as text). Use it when the user asks about a website or something you need to look up, then answer from what you found.';
-  return system ? `${system}\n\n${note}` : note;
+  // Models otherwise guess the browser runs in a cloud and can't reach the user's own devices.
+  const where = ' The browser runs on the user\'s own device, on their network: local addresses (192.168.x.x, a router, a TV) are reachable, and an error from one means that device or port didn\'t answer.';
+  return system ? `${system}\n\n${note}${where}` : note + where;
 }
 
 module.exports = { browsingNote, DEFS, defsFor, describe, pageReport, searchReport, httpUrl, textBrowser, UNTRUSTED };

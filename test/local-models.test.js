@@ -204,3 +204,8 @@ test('tokens are counted for the script: Arabic pages are denser, and a full cha
   compactResults(one, room, 6, estimateTokens);
   assert.ok(one[0].content.length < 1100, 'only its start is kept');
 });
+
+test('the browser note says the browser runs on the user\'s own device and network', () => {
+  const { browsingNote } = require('../src/browser-tools');
+  for (const full of [true, false]) assert.match(browsingNote('Be kind.', full), /^Be kind\.\n\n[\s\S]*runs on the user's own device, on their network: local addresses/);
+});
