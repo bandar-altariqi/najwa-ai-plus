@@ -15,6 +15,9 @@ its own license, and the Najwa AI License does not change or limit it.
 | [PDF.js](https://github.com/mozilla/pdf.js) (`pdfjs-dist`) | Reading the text of attached PDFs | Apache-2.0 | © 2012 Mozilla Foundation and PDF.js contributors |
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) | Connecting to Claude | Apache-2.0 | © 2023 Anthropic, PBC |
 | [OpenCL Headers](https://github.com/KhronosGroup/OpenCL-Headers) | Building GPU support (Android) | Apache-2.0 | © 2008-2020 The Khronos Group Inc. |
+| [dadb](https://github.com/mobile-dev-inc/dadb) | ADB from the phone's terminal to devices on the network (Android) | Apache-2.0 | © 2021 mobile.dev inc. |
+| [Okio](https://github.com/square/okio) | Used by dadb (Android) | Apache-2.0 | © 2013 Square, Inc. |
+| [Kotlin standard library](https://github.com/JetBrains/kotlin) | Used by dadb (Android) | Apache-2.0 | © 2010-2023 JetBrains s.r.o. and Kotlin Programming Language contributors |
 | [Google Play services Auth](https://developers.google.com/android/guides/overview) (`play-services-auth`) | Google sign-in for Drive sync (Android) | [Android Software Development Kit License](https://developer.android.com/studio/terms) | © Google LLC |
 | [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) (guides) | The agent's web best-practice guides (Plus, desktop) | Apache-2.0 | © Google LLC and the Modern Web Guidance contributors (Chrome, Edge, Firefox and MDN teams) |
 | [Inter](https://github.com/rsms/inter) (font, variable weight) | English text in the interface | SIL Open Font License 1.1 | © 2016 The Inter Project Authors (https://github.com/rsms/inter) |

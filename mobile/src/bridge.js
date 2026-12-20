@@ -21,6 +21,7 @@ import { checkForUpdate } from '../../src/updates.js';
 import { httpTransport } from '../../src/mcp-client.js';
 import { localApprovals } from '../../src/local-approvals.js';
 import { textBrowser, browsingNote } from '../../src/browser-tools.js';
+import { phoneTerminal, terminalNote } from '../../src/phone-terminal.js';
 import { nativeBrowser } from '../../src/browser-native.js';
 import { Sync, SyncError } from '../../src/sync.js';
 import { remoteComputers } from '../../src/remote.js';
@@ -212,6 +213,9 @@ const buildStore = Capacitor.getPlatform() === 'android'
   : Promise.resolve('');
 
 const Browse = isNative && Capacitor.isPluginAvailable('Browse') ? registerPlugin('Browse') : null;
+// A terminal and ADB for models (Android: src/phone-terminal.js).
+const Terminal = isNative && Capacitor.isPluginAvailable('Terminal') ? registerPlugin('Terminal') : null;
+const terminalHome = Terminal ? Promise.resolve(Terminal.info()).then((i) => (i && i.home) || '', () => '') : Promise.resolve('');
 const webFetch = nativeFetch || ((...args) => fetch(...args));
 const modelBrowser = () => (Browse ? nativeBrowser(Browse, { doFetch: webFetch }) : textBrowser(webFetch));
 
@@ -586,6 +590,10 @@ window.balimda = {
             }
             const mine = req.connectors ? phoneConnectors((await (await ready).getSettings()).connectors) : [];
             const ask = approvals.asker(onInfo, controller.signal, await phoneOrigin());
+            if (Terminal) {
+              sets.push(phoneTerminal({ native: Terminal, approve: ask, allowed: approvals.allowedFor(req.chatId) }));
+              system = terminalNote(system, await terminalHome);
+            }
             if (mine.length) {
               const set = await connectorsHub.toolset(mine, {
                 approve: ask, allowed: approvals.allowedFor(req.chatId), signal: controller.signal
