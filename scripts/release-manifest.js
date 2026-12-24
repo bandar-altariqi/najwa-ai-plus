@@ -6,7 +6,13 @@
 // (src/updates.js): the version, each file's SHA-256 and size, and what's new
 // (the commits since the release's previous version.json).
 //
-//   node scripts/release-manifest.js --version 1.0.57 --dir out [--prev old.json]
+//   node scripts/release-manifest.js --version 1.0.57 --dir out [--prev old.json] [--merge]
+//
+// With --merge (the desktop release, where each platform publishes as soon as
+// it's built): the previous files are kept, each file has its own version,
+// and the top `version` is the oldest of them, so an app that only reads
+// that one (before per-file versions) is offered an update only once every
+// platform has it; `latest` is the newest.
 
 'use strict';
 
@@ -71,7 +77,17 @@ function notesSince(prevSha) {
   return notesOf(commits);
 }
 
-module.exports = { notesOf };
+// Whether version a is newer than b ("1.0.62" > "1.0.61").
+function newer(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+}
+
+module.exports = { notesOf, newer };
 
 async function main() {
   const version = arg('version');
@@ -86,14 +102,23 @@ async function main() {
   } catch {
     prev = null;
   }
+  const merge = process.argv.includes('--merge');
   const files = {};
+  if (merge && prev && prev.files && typeof prev.files === 'object') {
+    for (const [name, f] of Object.entries(prev.files)) files[name] = { ...f, version: f.version || prev.version };
+  }
   for (const name of fs.readdirSync(dir).sort()) {
     const full = path.join(dir, name);
     if (name === 'version.json' || !fs.statSync(full).isFile()) continue;
-    files[name] = { sha256: await sha256(full), size: fs.statSync(full).size };
+    files[name] = { sha256: await sha256(full), size: fs.statSync(full).size, ...(merge ? { version } : {}) };
   }
   const sha = git('rev-parse', 'HEAD') || process.env.GITHUB_SHA || '';
-  const manifest = { version, sha, date: new Date().toISOString(), notes: notesSince(prev && prev.sha), files };
+  // Another platform of the same build published first: same what's new.
+  const notes = merge && prev && prev.sha === sha && Array.isArray(prev.notes) ? prev.notes : notesSince(prev && prev.sha);
+  const versions = Object.entries(files).filter(([name]) => !name.endsWith('.sh')).map(([, f]) => f.version).filter(Boolean);
+  const top = merge && versions.length ? versions.reduce((a, b) => (newer(a, b) ? b : a)) : version;
+  const latest = merge && versions.length ? versions.reduce((a, b) => (newer(b, a) ? b : a)) : version;
+  const manifest = { version: top, ...(merge ? { latest } : {}), sha, date: new Date().toISOString(), notes, files };
   fs.writeFileSync(path.join(dir, 'version.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(JSON.stringify(manifest, null, 2));
 }

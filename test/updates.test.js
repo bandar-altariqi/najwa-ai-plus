@@ -236,3 +236,48 @@ test('wired in: the computer, the phone, Android and the release workflows', () 
   // A phone can't update to a test-key build.
   assert.match(read('.github/workflows/android.yml'), /if \[ -n "\$BALIMDA_KEYSTORE_BASE64" \]; then\n\s+mkdir -p prev manifest/);
 });
+
+test('desktop platforms publish one at a time: each file keeps its own version, the top one is the oldest', () => {
+  const script = path.join(ROOT, 'scripts', 'release-manifest.js');
+  const run = (...a) => execFileSync('node', [script, ...a], { cwd: ROOT, stdio: 'pipe' });
+  const prevDir = tmp();
+  const prev = path.join(prevDir, 'version.json');
+  // What a release looked like before per-file versions: Linux, Windows and Mac at 1.0.61.
+  fs.writeFileSync(prev, JSON.stringify({ version: '1.0.61', sha: 'b'.repeat(40), notes: ['Old'], files: {
+    'Najwa-AI-Plus-Linux.deb': { sha256: 'a'.repeat(64), size: 1 },
+    'Najwa-AI-Plus-Windows-Setup.exe': { sha256: 'a'.repeat(64), size: 1 },
+    'Najwa-AI-Plus-macOS-AppleSilicon.dmg': { sha256: 'a'.repeat(64), size: 1 } } }));
+  // Linux is built first.
+  const linux = tmp();
+  fs.writeFileSync(path.join(linux, 'Najwa-AI-Plus-Linux.deb'), 'deb 62');
+  run('--version', '1.0.62', '--dir', linux, '--prev', prev, '--merge');
+  const m = JSON.parse(fs.readFileSync(path.join(linux, 'version.json'), 'utf8'));
+  assert.strictEqual(m.files['Najwa-AI-Plus-Linux.deb'].version, '1.0.62');
+  assert.strictEqual(m.files['Najwa-AI-Plus-Linux.deb'].sha256, sha(Buffer.from('deb 62')));
+  assert.strictEqual(m.files['Najwa-AI-Plus-macOS-AppleSilicon.dmg'].version, '1.0.61');
+  assert.strictEqual(m.version, '1.0.61');   // an app that only reads this waits for every platform
+  assert.strictEqual(m.latest, '1.0.62');
+  // Windows, from the same build: same what's new, Linux's entry kept.
+  fs.writeFileSync(prev, JSON.stringify(m));
+  const win = tmp();
+  fs.writeFileSync(path.join(win, 'Najwa-AI-Plus-Windows-Setup.exe'), 'exe 62');
+  run('--version', '1.0.62', '--dir', win, '--prev', prev, '--merge');
+  const m2 = JSON.parse(fs.readFileSync(path.join(win, 'version.json'), 'utf8'));
+  assert.strictEqual(m2.files['Najwa-AI-Plus-Linux.deb'].version, '1.0.62');
+  assert.strictEqual(m2.files['Najwa-AI-Plus-Windows-Setup.exe'].version, '1.0.62');
+  assert.deepStrictEqual(m2.notes, m.notes);
+  assert.strictEqual(m2.version, '1.0.61');
+});
+
+test('the check uses this platform\'s own file version when there is one', async () => {
+  const H = 'c'.repeat(64);
+  const manifest = { version: '1.0.61', latest: '1.0.62', files: {
+    'Najwa-AI-Plus-Linux.deb': { sha256: H, size: 9, version: '1.0.62' },
+    'Najwa-AI-Plus-macOS-AppleSilicon.dmg': { sha256: H, size: 9, version: '1.0.61' } } };
+  const getJson = async () => manifest;
+  const linux = await checkForUpdate({ getJson, current: '1.0.61', platform: 'linux', arch: 'x64', how: 'deb' });
+  assert.ok(linux.available);
+  assert.strictEqual(linux.version, '1.0.62');
+  // The Mac isn't built yet: nothing to offer it.
+  assert.strictEqual((await checkForUpdate({ getJson, current: '1.0.61', platform: 'darwin', arch: 'arm64' })).available, false);
+});

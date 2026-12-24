@@ -5,7 +5,8 @@
 // Updates (Najwa AI Plus): is there a newer version, and which file is this
 // device's. Each release (desktop-latest, android-latest, ios-latest) carries a
 // version.json made by scripts/release-manifest.js:
-//   { version: "1.0.57", sha, date, notes: ["…"], files: { name: { sha256, size } } }
+//   { version: "1.0.57", sha, date, notes: ["…"], files: { name: { sha256, size, version? } } }
+// (a desktop file has its own version: each platform publishes when it's built)
 // The app reads it, offers the update, downloads the file, checks its SHA-256
 // and installs it (src/desktop-updater.js on computers, UpdatePlugin.java on
 // Android). The iPhone app can't install one itself: it opens the download page.
@@ -58,11 +59,14 @@ const channelOf = (platform) => (platform === 'android' ? 'android' : platform =
 async function checkForUpdate({ getJson, current, platform, arch, how }) {
   const channel = channelOf(platform);
   const m = await getJson(releaseUrl(channel, 'version.json'));
-  const version = m && typeof m.version === 'string' ? m.version.trim() : '';
+  const name = fileFor(platform, arch, how);
+  const info = name && m && m.files && m.files[name];
+  // Each desktop platform publishes as soon as it's built, so its own file says
+  // which version it is (scripts/release-manifest.js --merge); else the release's.
+  const own = info && typeof info.version === 'string' ? info.version.trim() : '';
+  const version = own || (m && typeof m.version === 'string' ? m.version.trim() : '');
   if (!version) throw new Error('The release has no version information yet.');
   if (!newer(version, current)) return { available: false, version, current };
-  const name = fileFor(platform, arch, how);
-  const info = name && m.files && m.files[name];
   const ok = info && /^[0-9a-f]{64}$/i.test(String(info.sha256 || ''));
   const notes = (Array.isArray(m.notes) ? m.notes : []).map((n) => String(n).replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean).slice(0, 12);
   return {

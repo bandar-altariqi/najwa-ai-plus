@@ -26,9 +26,11 @@ test('each rolling release is refreshed after its files are uploaded', () => {
   // The desktop publish job checks out the repo (with its history, for
   // what's new), so the script is there.
   const build = fs.readFileSync(path.join(root, '.github', 'workflows', 'build.yml'), 'utf8');
-  const publish = build.slice(build.indexOf('\n  publish:'));
-  assert.match(publish, /uses: actions\/checkout@v\d+\n\s+with:\n\s+fetch-depth: 0/);
-  assert.ok(publish.indexOf('actions/checkout') < publish.indexOf('bash scripts/refresh-release.sh'));
+  // Each platform publishes from its own build job.
+  const job = build.slice(build.indexOf('\n  build:'));
+  assert.match(job, /uses: actions\/checkout@v\d+\n\s+with:\n\s+fetch-depth: 0\n\s+persist-credentials: false/);
+  assert.ok(job.indexOf('actions/checkout') < job.indexOf('bash scripts/refresh-release.sh'));
+  assert.ok(!/\n  publish:/.test(build), 'no publish job waiting for every platform');
 });
 
 test('the refresh moves the tag, then republishes, and never leaves a draft quietly', () => {
