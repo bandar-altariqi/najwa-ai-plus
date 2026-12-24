@@ -3937,13 +3937,15 @@ function syncView(onCleanup, field) {
 // Desktop: let the phone chat with this computer's models (src/remote.js).
 function shareWithPhoneCard(s, check, onCleanup) {
   const status = h('div', { class: 'help', style: 'margin-bottom:8px' });
+  const publicNote = h('div', { class: 'help', role: 'alert', style: 'color:var(--danger)' });
   const draw = (st) => {
     if (!st) return;
+    publicNote.textContent = st.publicError ? `${st.publicError} It isn't shared until it's fixed.` : '';
     if (st.error) status.textContent = st.error;
     else if (!s.shareWithPhone) status.textContent = '';
     else if (!st.syncReady) status.textContent = 'Set up sync (Settings → Sync) on this computer and your phone first. Sharing starts as soon as sync is on.';
     else if (st.sharing) {
-      status.textContent = `Sharing as "${st.name}" on ${st.addrs.join(', ') || 'this computer'} (port ${st.port}). Your phone finds it through sync: on the phone, pick a model under "On your computer". If your system asks, allow Najwa AI to accept incoming network connections.`;
+      status.textContent = `Sharing as "${st.name}" on ${[...st.addrs, ...(st.publicAddress ? [st.publicAddress] : [])].join(', ') || 'this computer'} (port ${st.port}). Your phone finds it through sync: on the phone, pick a model under "On your computer". If your system asks, allow Najwa AI to accept incoming network connections.`;
     } else status.textContent = 'Starting…';
   };
   api.remote.status().then(draw);
@@ -3953,10 +3955,21 @@ function shareWithPhoneCard(s, check, onCleanup) {
     status.textContent = s.shareWithPhone ? 'Starting…' : '';
   });
   const awake = check('Keep this computer awake while sharing', s, 'shareKeepAwake');
+  // Saved when the field is left (not on every key), so a half-typed address isn't reported as wrong.
+  const pub = h('input', { class: 'input', dir: 'ltr', type: 'url', spellcheck: 'false', placeholder: 'https://najwa.example.com', value: s.sharePublicAddress || '' });
+  pub.addEventListener('change', () => {
+    s.sharePublicAddress = pub.value.trim();
+    saveSettings();
+  });
   return h('div', { class: 'provider-card' },
     h('h4', { text: 'Use from your phone' }),
     box,
     status,
+    h('div', { class: 'field' },
+      h('label', { text: 'Public address (optional)' }),
+      pub,
+      publicNote,
+      h('div', { class: 'help', text: 'To use this computer from anywhere, not just on your Wi-Fi: set up a tunnel or reverse proxy (like Cloudflare Tunnel) that forwards an HTTPS address to port 47811 here, and enter that address. Your phone finds it through sync. The connection stays encrypted with your sync passphrase.' })),
     awake,
     h('div', { class: 'help', text: 'Otherwise the computer can go to sleep while you use it from your phone (sleep settings only count the keyboard and mouse), and the phone can\'t reach it. The screen can still turn off. It always stays awake while it\'s answering the phone.' }),
     h('div', { class: 'help', text: 'Your phone sends chats here and this computer answers with its models (Ollama, LM Studio, and your API keys, which never leave this computer). The connection is encrypted with your sync passphrase, so only your own devices can use it. Najwa AI needs to stay open.' }));

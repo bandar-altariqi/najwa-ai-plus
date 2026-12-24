@@ -43,7 +43,7 @@ The easy way: let the Najwa AI desktop app answer for your phone.
 2. On the computer, open Settings → Models & providers and turn on **Let my phone use this computer's models**. If your system asks, allow Najwa AI to accept incoming network connections (on Windows, allow **Private networks**).
 3. On the phone, pick a model under **On your computer** at the top of a chat.
 
-The phone finds the computer through sync, so there are no addresses to type. Everything the computer can use works: Ollama, LM Studio, and Claude or OpenAI with the computer's API keys, which never leave the computer. The connection is encrypted with a key derived from your sync passphrase, so only your own devices can use it. Najwa AI must be open on the computer, and both devices must be on the same Wi-Fi, or anywhere if both are on [Tailscale](https://tailscale.com).
+The phone finds the computer through sync, so there are no addresses to type. Everything the computer can use works: Ollama, LM Studio, and Claude or OpenAI with the computer's API keys, which never leave the computer. The connection is encrypted with a key derived from your sync passphrase, so only your own devices can use it. Najwa AI must be open on the computer, and both devices must be on the same Wi-Fi. To use it from anywhere, see [Using it away from home](#using-it-away-from-home).
 
 A few things that make it dependable:
 
@@ -207,7 +207,17 @@ You can keep writing while a reply is written, as in Claude:
 
 ### Using it away from home
 
-To use your computer's models from your phone anywhere (not only on your home Wi-Fi), install [Tailscale](https://tailscale.com) on both the computer and the phone and sign in with the same account. Najwa AI finds the computer over Tailscale by itself.
+To use your computer's models from your phone anywhere (not only on your home Wi-Fi), there are two ways:
+
+- **Tailscale:** install [Tailscale](https://tailscale.com) on both the computer and the phone and sign in with the same account. Najwa AI finds the computer over Tailscale by itself.
+- **A public address (Cloudflare Tunnel or a reverse proxy):** nothing to install on the phone.
+  1. In Cloudflare, create a tunnel with a public hostname (for example `najwa.example.com`) that points to `http://localhost:47811`.
+  2. Run `cloudflared` for that tunnel on the computer.
+  3. On the computer, in Settings → Models & providers → **Use from your phone**, enter the HTTPS address (`https://najwa.example.com`) under **Public address**.
+
+  The phone finds the address through sync, like the computer's other addresses, and uses whichever answers first. It must be `https://`, with nothing after the name. Requests stay encrypted with your sync passphrase, so the address alone doesn't let anyone in. Don't put Cloudflare Access in front of it: the app can't sign in to it. The address is kept on this computer only and isn't synced, so give each computer its own.
+
+Either way, Najwa AI (and `cloudflared`, for a tunnel) must stay running on the computer, and the computer must not sleep. **Keep this computer awake while sharing** takes care of that while the app is open.
 
 ### Keyboard shortcuts
 

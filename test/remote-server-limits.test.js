@@ -174,3 +174,27 @@ test('replays and old clocks count as failures, successful requests do not', asy
     await srv.close();
   }
 });
+
+test('behind a tunnel, failures count per visitor (CF-Connecting-IP), only when it comes from loopback', async () => {
+  const { failureBucket } = require('../src/remote-server');
+  const req = (remoteAddress, ip) => ({ socket: { remoteAddress }, headers: ip ? { 'cf-connecting-ip': ip } : {} });
+  assert.strictEqual(failureBucket(req('127.0.0.1', '203.0.113.7')), 'tunnel 203.0.113.7');
+  assert.strictEqual(failureBucket(req('::1', '203.0.113.7')), 'tunnel 203.0.113.7');
+  assert.strictEqual(failureBucket(req('::ffff:127.0.0.1', '203.0.113.7')), 'tunnel 203.0.113.7');
+  assert.strictEqual(failureBucket(req('127.0.0.1')), '127.0.0.1');
+  // A device on the network can't pick its bucket.
+  assert.strictEqual(failureBucket(req('192.168.1.9', '203.0.113.7')), '192.168.1.9');
+  assert.strictEqual(failureBucket(req('::ffff:192.168.1.9', '127.0.0.1')), '::ffff:192.168.1.9');
+
+  // Through the server: a stranger locked out doesn't lock out the user's phone.
+  const key = syncKey();
+  const { srv, url } = await server(key, { maxFailures: 3, failWindowMs: 60000 });
+  try {
+    const stranger = { 'CF-Connecting-IP': '203.0.113.7' };
+    for (let i = 0; i < 3; i++) assert.strictEqual((await fetch(url, { method: 'POST', headers: stranger, body: 'not encrypted' })).status, 403);
+    assert.strictEqual((await fetch(url, { method: 'POST', headers: stranger, body: await request(key) })).status, 429);
+    assert.strictEqual((await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.2' }, body: await request(key) })).status, 200);
+  } finally {
+    await srv.close();
+  }
+});
