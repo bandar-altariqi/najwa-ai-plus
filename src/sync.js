@@ -1004,7 +1004,11 @@ class Sync {
       cfg = { provider, repo, branch: remote.branch, token };
     }
 
-    if (startOver) await remote.erase();
+    if (startOver) {
+      // Start over makes a new sync: refuse a short passphrase before anything is erased.
+      if (String(passphrase).length < NEW_PASSPHRASE_MIN) throw new SyncError(`For a new sync, use a passphrase of at least ${NEW_PASSPHRASE_MIN} characters. 5 or 6 random words are easy to type and hard to guess.`);
+      await remote.erase();
+    }
     let meta = await remote.readMeta();
     if (!meta) {
       // A new sync: a longer passphrase (renderer/passphrase.js NEW_MIN). Joining one still takes 8.

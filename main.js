@@ -17,8 +17,8 @@ const { isAllowedExternal } = require('./renderer/report');
 const I18n = require('./renderer/i18n');
 const tr = (text) => I18n.t(text);
 const { desktopGoogleAuth } = require('./src/google-auth-desktop');
-const { linkKey, lock, unlock, publicAddress, computerEntry, deviceKey, pairingCode, DEVICE_ID, NAJWA_PATH } = require('./src/remote');
-const { pairedPhones } = require('./src/paired-phones');
+const { linkKey, lock, unlock, publicAddress, computerEntry, NAJWA_PATH } = require('./src/remote');
+const { pairedPhones, pairingHandlers } = require('./src/paired-phones');
 const { connectionLog } = require('./src/connection-log');
 const { startRemoteServer, localAddresses } = require('./src/remote-server');
 const { createVoice } = require('./src/voice-desktop');
@@ -644,22 +644,8 @@ const remoteSteering = new Map();   // reply job -> { send } (the phone steering
 
 const remoteHandlers = {
   hello: async () => ({ app: 'balimda', name: computerName(), version: app.getVersion() }),
-  // A phone asks for a key of its own (sent with the sync key's encryption).
-  pair: async (msg) => {
-    if (msg.pairedDevice) throw new Error('This phone is already paired.');
-    if (!DEVICE_ID.test(String(msg.deviceId || ''))) throw new Error('Not a pairing request.');
-    await deviceKey(msg.key);
-    const name = String(msg.name || 'Phone').slice(0, 60);
-    if (!(await askPair(name, await pairingCode(msg.key)))) throw new Error(`Pairing wasn't allowed on ${computerName()}.`);
-    await phones.add(msg.deviceId, name, msg.key);
-    send('remote:status', remoteStatus());
-    return { ok: true };
-  },
-  unpair: async (msg) => {
-    if (msg.pairedDevice) await phones.remove(msg.pairedDevice);
-    send('remote:status', remoteStatus());
-    return true;
-  },
+  // A phone asks for a key of its own (src/paired-phones.js pairingHandlers).
+  ...pairingHandlers({ getPhones: () => phones, ask: askPair, computerName, onChange: () => send('remote:status', remoteStatus()) }),
   models: async () => {
     const settings = await storage.getSettings();
     const out = [];

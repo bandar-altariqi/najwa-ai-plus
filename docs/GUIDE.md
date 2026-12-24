@@ -228,13 +228,13 @@ By default, any device set up with your sync passphrase can use your computer's 
 2. The computer asks **Pair a phone?** and shows a six-digit code. Click **Pair** only if the phone shows the same code.
 3. The computer lists the phone under **Paired phones**, with when it last connected. **Remove** cuts it off at its next request.
 
-Once all your phones are paired, turn off **Let in phones that aren't paired** on the computer. Then your sync passphrase alone isn't enough to use the computer (someone who has it can only ask to pair, which you'd have to allow at the computer), and a removed phone can't come back without pairing again. Phone keys stay on each device and are never synced.
+Once all your phones are paired, turn off **Let in phones that aren't paired** on the computer. Then your sync passphrase alone isn't enough to use the computer (someone who has it can only ask to pair, which you'd have to allow at the computer), and a removed phone can't come back without pairing again. Phone keys stay on each device and are never synced. The phone and the computer agree the key without sending it (ECDH), so even someone who has your sync passphrase and records the pairing can't work it out; the six-digit code is made from both sides' public keys, so a key swapped in between shows a different code.
 
 ### Seeing who connects
 
 The **Use from your phone** card on the computer shows, in one place, whether sharing is on, whether the public address answers (it checks by asking the computer through it, as a phone would), the last phone that connected, and a **Stop sharing now** button. Stopping also stops publishing the computer's addresses through sync.
 
-Under **Connections** is a log of the phones' requests: when, which device, from which address (through the tunnel or on your network), what kind of request, and whether it was let in or refused. It never holds what was in a request: no chats, keys or passphrases. It keeps the last 300 entries on this computer only, and **Clear the log** empties it. The computer warns you with a notification after 5 refused requests within 10 minutes, and when a device connects for the first time.
+Under **Connections** is a log of the phones' requests: when, which device, from which address (through the tunnel or on your network), what kind of request, and whether it was let in or refused. It never holds what was in a request: no chats, keys or passphrases. Through a tunnel, the address is the one the tunnel reports (Cloudflare's CF-Connecting-IP); another tunnel may pass on whatever the sender wrote there, so treat it as a hint. All refused requests through a tunnel together also have a limit, so made-up addresses don't get around it. It keeps the last 300 entries on this computer only, and **Clear the log** empties it. The computer warns you with a notification after 5 refused requests within 10 minutes, and when a device connects for the first time.
 
 ### Keyboard shortcuts
 

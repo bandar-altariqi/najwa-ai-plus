@@ -37,8 +37,10 @@
     for (const c of COMMON) plain = plain.replace(new RegExp(c, 'gi'), '#');
     const squeezed = plain.replace(/(.)\1+/g, '$1').replace(/(?:0123|1234|2345|3456|4567|5678|6789|abcd|bcde|cdef|qwer|wert|asdf)/gi, '#');
     let b = squeezed.length * Math.log2(Math.max(pool, 2));
+    // Words (letters only) cap it: "tiger-maple-orbit" is three guesses from a word list,
+    // not 17 random characters. A random password with a "-" in it isn't words.
     const words = p.split(/[\s\-_.,]+/).filter(Boolean);
-    if (words.length >= 2) b = Math.min(b, words.length * 12.9);
+    if (words.length >= 2 && words.every((w) => /^\p{L}+$/u.test(w))) b = Math.min(b, words.length * 12.9);
     return Math.max(0, Math.round(b));
   }
 

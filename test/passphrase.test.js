@@ -19,3 +19,7 @@ test('common, short and repeated passphrases are weak; long random words or char
   assert.strictEqual(Passphrase.bits(''), 0);
   assert.strictEqual(Passphrase.NEW_MIN, 12);
 });
+
+test('a random password with a separator in it is still strong (only real words are capped as words)', () => {
+  for (const p of ['Xk9#mQ2$-pL7&vR4wZ', 'h7Gq.2Lm9xVt4pRz']) assert.strictEqual(Passphrase.strength(p).level, 'strong', p);
+});

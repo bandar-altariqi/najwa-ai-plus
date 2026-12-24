@@ -4022,7 +4022,7 @@ function shareWithPhoneCard(s, check, onCleanup) {
   const whereFrom = (from) => (from.startsWith('tunnel ') ? `through the tunnel from ${from.slice(7)}` : /^(127\.|::1$|::ffff:127\.)/.test(from) ? 'on this computer' : `from ${from}`);
   const DID = { hello: 'looked for it', models: 'listed the models', chat: 'chat', watch: 'stayed connected', pushed: 'synced', pair: 'asked to pair', unpair: 'unpaired', approve: 'answered a question', steer: 'sent a message mid-reply', file: 'opened a file', cancel: 'stopped a reply' };
   const WHY = { 'too many': 'too many tries', 'wrong key': 'wrong key', 'not paired': 'not paired', 'replay or clock': 'repeated or out-of-date request' };
-  let checked = false;
+  let checkedFor = null;   // the public address last checked
   const checkReach = async () => {
     reach.textContent = 'Checking the public address…';
     const r = await api.remote.checkPublic().catch((err) => ({ ok: false, error: errorText(err) }));
@@ -4067,13 +4067,16 @@ function shareWithPhoneCard(s, check, onCleanup) {
     drawPhones();
     drawLog();
     stopBtn.hidden = !st.sharing;
-    if (!st.sharing || !st.publicAddress) reach.replaceChildren();
-    else if (!checked) {
-      checked = true;
+    if (!st.sharing || !st.publicAddress) {
+      reach.replaceChildren();
+      checkedFor = null;
+    } else if (checkedFor !== st.publicAddress) {
+      checkedFor = st.publicAddress;
       checkReach();
     }
     publicNote.textContent = st.publicError ? `${st.publicError} It isn't shared until it's fixed.`
-      : st.sharing && st.onlyPublic && !st.publicAddress ? 'Add a public address: with "Only through my public address" on, your phone can\'t reach this computer without one.' : '';
+      : st.sharing && st.onlyPublic && !st.publicAddress ? 'Add a public address: with "Only through my public address" on, your phone can\'t reach this computer without one.'
+        : st.sharing && st.publicAddress && st.port !== 47811 ? `Port 47811 was busy, so sharing uses port ${st.port}: point the tunnel to http://localhost:${st.port}, or close what uses 47811 and turn sharing off and on.` : '';
     if (st.error) status.textContent = st.error;
     else if (!s.shareWithPhone) status.textContent = '';
     else if (!st.syncReady) status.textContent = 'Set up sync (Settings → Sync) on this computer and your phone first. Sharing starts as soon as sync is on.';
@@ -4506,7 +4509,7 @@ function openSettings(tab = 'general') {
           h('h4', {}, providerLabel(id), status),
           check('Enabled', p, 'enabled'),
           shared ? h('div', { class: 'help', text: shared.length ? `Sharing: ${shared.join(', ')}` : 'No computer is sharing its models yet.' }) : null,
-          shared && shared.length && api.pairing ? computerPairing(s) : null,
+          shared && shared.length > 0 && api.pairing ? computerPairing(s) : null,
           'baseUrl' in p ? field('Server URL', bind(h('input', { class: 'input', value: p.baseUrl }), p, 'baseUrl')) : null,
           id === 'ollama' || id === 'openaiCompatible' ? h('label', { class: 'check' },
             bind(h('input', { type: 'checkbox', checked: p.think !== false }), p, 'think'),

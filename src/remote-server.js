@@ -30,6 +30,7 @@ const KEEP_ALIVE_MS = 5 * 1000;
 // no phone at all is it given up, and then it is marked as interrupted.
 const AWAY_MS = 60 * 60 * 1000;
 const MAX_FAILURES = 10;  // refused requests per address within FAIL_WINDOW_MS, then 429
+const TUNNEL_SHARE = 10;       // all addresses through a tunnel together: this many times one address's limit
 const FAIL_WINDOW_MS = 60 * 1000;
 
 // The pages the phone app runs in: iOS (capacitor://localhost) and Android
@@ -72,7 +73,7 @@ function failureBucket(req) {
 
 // What a phone that isn't paired may still do when only paired phones are
 // allowed: be found, and ask to pair.
-const UNPAIRED_OPS = new Set(['hello', 'pair']);
+const UNPAIRED_OPS = new Set(['hello', 'pairStart', 'pair']);
 
 /**
  * @param getKey         async () => AES-GCM link key, or null when sharing is off
@@ -100,21 +101,29 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
   // Counts requests from an address that were refused as not coming from a
   // paired phone (bad key, replay, old clock). Past the limit, the address is
   // told to wait before anything of its request is read.
-  const blocked = (ip) => {
+  // Through a tunnel, the address is the one the tunnel says (failureBucket).
+  // A tunnel other than Cloudflare's may pass on whatever the sender wrote
+  // there, so all of them together also have a limit (TUNNEL_SHARE times one
+  // address's): a new made-up address for each try gets no further.
+  const TUNNEL_ALL = 'tunnel *';
+  const over = (ip, limit) => {
     const f = failures.get(ip);
     if (!f) return false;
     if (Date.now() - f.since > failWindowMs) {
       failures.delete(ip);
       return false;
     }
-    return f.count >= maxFailures;
+    return f.count >= limit;
   };
+  const blocked = (ip) => over(ip, maxFailures) || (ip.startsWith('tunnel ') && over(TUNNEL_ALL, maxFailures * TUNNEL_SHARE));
   const failed = (ip) => {
     const now = Date.now();
     for (const [a, f] of failures) if (now - f.since > failWindowMs) failures.delete(a);
-    const f = failures.get(ip);
-    if (f) f.count++;
-    else failures.set(ip, { count: 1, since: now });
+    for (const b of ip.startsWith('tunnel ') ? [ip, TUNNEL_ALL] : [ip]) {
+      const f = failures.get(b);
+      if (f) f.count++;
+      else failures.set(b, { count: 1, since: now });
+    }
   };
 
   const server = http.createServer((req, res) => {

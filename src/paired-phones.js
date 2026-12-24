@@ -9,10 +9,12 @@
 
 'use strict';
 
-const { deviceKey, DEVICE_ID } = require('./remote');
+const { deviceKey, DEVICE_ID, pairingKeys, publicKey, sharedKey, pairingCode } = require('./remote');
 
 const FILE = 'paired-phones.json';
 const SEEN_WRITE_MS = 60 * 1000;   // "last connection" is written at most this often
+const PAIR_TTL_MS = 3 * 60 * 1000; // a pairing started must be finished within this
+const MAX_PENDING = 4;             // pairings started and not finished, at most
 
 /**
  * @param storage  src/storage.js Storage (readFile / writeFile)
@@ -86,4 +88,46 @@ function pairedPhones({ storage, secrets = { encrypt: (s) => s, decrypt: (s) => 
   };
 }
 
-module.exports = { pairedPhones };
+// The computer's side of pairing (src/remote.js pair), as request handlers.
+//   pairStart: the phone's public key in, this computer's out, and a ticket.
+//   pair:      asks the person (ask(name, code)), and keeps the phone's key if allowed.
+//   unpair:    a paired phone forgets itself here too.
+// `getPhones` returns the pairedPhones list; `onChange` runs after it changes.
+function pairingHandlers({ getPhones, ask, computerName = () => 'this computer', onChange = () => {}, now = () => Date.now() }) {
+  const pending = new Map();   // ticket -> { key, code, deviceId, name, at }
+  const prune = () => {
+    for (const [t, p] of pending) if (now() - p.at > PAIR_TTL_MS) pending.delete(t);
+  };
+  return {
+    async pairStart(msg) {
+      if (msg.pairedDevice) throw new Error('This phone is already paired.');
+      if (!DEVICE_ID.test(String(msg.deviceId || ''))) throw new Error('Not a pairing request.');
+      prune();
+      if (pending.size >= MAX_PENDING) throw new Error('Too many phones are asking to pair. Try again in a few minutes.');
+      const keys = await pairingKeys();
+      const pub = await publicKey(keys);
+      const key = await sharedKey(keys.privateKey, msg.pub);
+      const ticket = globalThis.crypto.randomUUID();
+      pending.set(ticket, { key, code: await pairingCode(String(msg.pub), pub), deviceId: msg.deviceId, name: String(msg.name || 'Phone').slice(0, 60), at: now() });
+      return { pub, ticket };
+    },
+    async pair(msg) {
+      if (msg.pairedDevice) throw new Error('This phone is already paired.');
+      prune();
+      const p = pending.get(String(msg.ticket || ''));
+      pending.delete(String(msg.ticket || ''));
+      if (!p) throw new Error('That pairing request expired. Try again from the phone.');
+      if (!(await ask(p.name, p.code))) throw new Error(`Pairing wasn't allowed on ${computerName()}.`);
+      await getPhones().add(p.deviceId, p.name, p.key);
+      onChange();
+      return { ok: true };
+    },
+    async unpair(msg) {
+      if (msg.pairedDevice) await getPhones().remove(msg.pairedDevice);
+      onChange();
+      return true;
+    }
+  };
+}
+
+module.exports = { pairedPhones, pairingHandlers };

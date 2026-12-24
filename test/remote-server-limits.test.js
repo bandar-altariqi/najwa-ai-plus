@@ -198,3 +198,18 @@ test('behind a tunnel, failures count per visitor (CF-Connecting-IP), only when 
     await srv.close();
   }
 });
+
+test('through a tunnel, a new made-up address for every try still runs into a limit for all of them', async () => {
+  const key = syncKey();
+  const { srv, url } = await server(key, { maxFailures: 2, failWindowMs: 60000 });
+  try {
+    // 2 per address × 10 = 20 refused tries through the tunnel in all, then everyone through it waits.
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': `198.51.100.${i}` }, body: 'not encrypted' });
+      assert.strictEqual(r.status, 403, `try ${i}`);
+    }
+    assert.strictEqual((await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.99' }, body: await request(key) })).status, 429);
+  } finally {
+    await srv.close();
+  }
+});

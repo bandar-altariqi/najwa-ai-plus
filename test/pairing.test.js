@@ -10,9 +10,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { linkKey, lock, remoteComputers, pairingCode, PATH } = require('../src/remote');
+const { linkKey, lock, unlock, remoteComputers, PATH } = require('../src/remote');
 const { startRemoteServer } = require('../src/remote-server');
-const { pairedPhones } = require('../src/paired-phones');
+const { pairedPhones, pairingHandlers } = require('../src/paired-phones');
 const { toBase64 } = require('../src/sync');
 const { Storage } = require('../src/storage');
 const { nodeFsBackend } = require('../src/backends/node-fs');
@@ -39,37 +39,38 @@ async function computer(key, { allow = async () => true, unpaired = true } = {})
         state.seenBy.push(msg.pairedDevice);
         return [{ provider: 'ollama', label: 'Ollama (local)', short: 'Ollama', models: ['qwen3:8b'] }];
       },
-      pair: async (msg) => {
-        if (msg.pairedDevice) throw new Error('This phone is already paired.');
-        const code = await pairingCode(msg.key);
-        state.asked.push({ name: msg.name, code });
-        if (!(await allow(msg.name, code))) throw new Error('Pairing wasn\'t allowed on Desk.');
-        await phones.add(msg.deviceId, msg.name, msg.key);
-        return { ok: true };
-      },
-      unpair: async (msg) => {
-        if (msg.pairedDevice) await phones.remove(msg.pairedDevice);
-        return true;
-      }
+      // The app's own pairing (main.js uses the same).
+      ...pairingHandlers({
+        getPhones: () => phones,
+        computerName: () => 'Desk',
+        ask: async (name, code) => {
+          state.asked.push({ name, code });
+          return allow(name, code);
+        }
+      })
     }
   });
   return { server, phones, storage, state, entry: { id: 'desk', name: 'Desk', addrs: ['127.0.0.1'], port: server.port, enabled: true } };
 }
 
-// A phone with its own pairings (kept in memory here, in a file on the phone), noting what it sends.
-function phone(key, entry) {
+// A phone with its own pairings (kept in memory here, in a file on the phone),
+// noting what it sends and what comes back.
+function phone(key, entry, others = {}) {
   const kept = new Map();
   const sent = [];
+  const received = [];
   const client = remoteComputers({
     getKey: async () => key,
-    getComputers: async () => ({ desk: entry }),
+    getComputers: async () => ({ desk: entry, ...others }),
     pairings: { get: async (id) => kept.get(id) || null, set: async (id, v) => (v ? kept.set(id, v) : kept.delete(id)) },
     fetch: async (url, opts) => {
       sent.push(String(opts.body));
-      return fetch(url, opts);
+      const res = await fetch(url, opts);
+      received.push(res.clone().text());
+      return res;
     }
   });
-  return { client, kept, sent };
+  return { client, kept, sent, received };
 }
 
 test('a phone pairs after it\'s allowed on the computer, with the same code on both, and then uses its own key', async () => {
@@ -186,4 +187,63 @@ test('the paired phones list checks what it keeps', async () => {
   assert.ok(await phones.key('abcdefgh-1234'));
   assert.strictEqual(await phones.key('nobody-123456'), null);
   assert.strictEqual(await phones.remove('nobody-123456'), false);
+});
+
+test('someone with the sync passphrase who records a whole pairing still can\'t work out the phone\'s key', async () => {
+  const key = syncKey();
+  const pc = await computer(key);
+  try {
+    const p = phone(key, pc.entry);
+    await p.client.pair('desk', 'Pixel');
+    const mine = p.kept.get('desk');
+    // Everything sent with the sync key's encryption, both ways, read with that key.
+    const link = await linkKey(key);
+    const seen = [];
+    for (const body of p.sent) if (!body.startsWith('d1.')) seen.push(await unlock(link, body));
+    for (const text of await Promise.all(p.received)) {
+      for (const line of text.split('\n').filter(Boolean)) seen.push(await unlock(link, line).catch(() => null));
+    }
+    const all = JSON.stringify(seen);
+    assert.ok(all.includes('pairStart') && all.includes('"ticket"'), 'the pairing was recorded');
+    assert.ok(!all.includes(mine.key), 'the key itself never crosses');
+    // And the computer worked out the same key: the phone gets in with it.
+    assert.deepStrictEqual(await p.client.listModels(), ['qwen3:8b (Desk)']);
+  } finally {
+    await pc.server.close();
+  }
+});
+
+test('a pairing ticket works once, and only a few pairings can wait at a time', async () => {
+  let asked = 0;
+  const handlers = pairingHandlers({ getPhones: () => ({ add: async () => {} }), ask: async () => { asked++; return true; } });
+  const { pairingKeys, publicKey } = require('../src/remote');
+  const pub = await publicKey(await pairingKeys());
+  const start = await handlers.pairStart({ deviceId: 'phone-0001', pub, name: 'A' });
+  assert.deepStrictEqual(await handlers.pair({ ticket: start.ticket }), { ok: true });
+  await assert.rejects(handlers.pair({ ticket: start.ticket }), /expired/);
+  await assert.rejects(handlers.pair({ ticket: 'made-up' }), /expired/);
+  await assert.rejects(handlers.pairStart({ deviceId: 'phone-0002', pub: 'not a key', name: 'B' }), /Not a pairing request/);
+  for (let i = 0; i < 4; i++) await handlers.pairStart({ deviceId: `phone-100${i}`, pub, name: 'C' });
+  await assert.rejects(handlers.pairStart({ deviceId: 'phone-2000', pub, name: 'D' }), /Too many/);
+  assert.strictEqual(asked, 1);
+});
+
+test('two computers listed at the same address each get the right key', async () => {
+  const key = syncKey();
+  const pc = await computer(key, { unpaired: true });
+  try {
+    // "laptop" is paired (its key is no good here), and listed at desk's address, as after the address moved.
+    const laptop = { ...pc.entry, id: 'laptop', name: 'Laptop' };
+    const p = phone(key, pc.entry, { laptop });
+    p.kept.set('laptop', { deviceId: 'laptop-phone-1', key: toBase64(globalThis.crypto.getRandomValues(new Uint8Array(32))) });
+    // Both looked for at once: desk (not paired) is asked with the sync key and answers;
+    // laptop's key is used only for laptop, which refuses it.
+    const [desk, lap] = await Promise.allSettled([p.client.locate(pc.entry, { fresh: true }), p.client.locate(laptop, { fresh: true })]);
+    assert.strictEqual(desk.status, 'fulfilled');
+    assert.strictEqual(lap.status, 'rejected');
+    assert.match(lap.reason.message, /Laptop doesn't accept this phone's pairing/);
+    assert.strictEqual(p.sent.filter((x) => x.startsWith('d1.')).length, 1);
+  } finally {
+    await pc.server.close();
+  }
 });
