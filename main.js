@@ -743,6 +743,7 @@ async function doUpdateRemote() {
         handlers: remoteHandlers,
         host,
         deviceKey: (id) => phones.key(id),
+        isPaired: (id) => phones.has(id),
         allowUnpaired: () => allowUnpaired,
         onDevice: (id) => { phones.seen(id).catch(() => {}); },
         onRequest: (e) => {
@@ -1186,6 +1187,7 @@ app.whenReady().then(async () => {
   if (app.isPackaged) desktopUpdater.clearQuarantine();
   storage = await Storage.open(nodeFsBackend(dataDir), { secrets: secrets() });
   phones = pairedPhones({ storage, secrets: secrets() });
+  phones.load().catch(() => {});
   connections = connectionLog({ storage, onAlert: connectionAlert });
   // net.fetch uses the system proxy settings, which matters on work networks.
   sync = new Sync({

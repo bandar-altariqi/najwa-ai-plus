@@ -9,10 +9,10 @@ const assert = require('node:assert');
 const Passphrase = require('../renderer/passphrase');
 
 test('common, short and repeated passphrases are weak; long random words or characters are strong', () => {
-  for (const p of ['password1234', 'Password123!', 'aaaaaaaaaaaa', '12345678abcd', 'najwa2026', 'qwertyqwerty']) {
+  for (const p of ['password1234', 'Password123!', 'aaaaaaaaaaaa', '12345678abcd', 'najwa2026', 'qwertyqwerty', 'i love my cat', 'Tiger-Maple-42', 'summer-beach-2024', 'Monkey.Banana.1']) {
     assert.strictEqual(Passphrase.strength(p).level, 'weak', p);
   }
-  for (const p of ['i love my cat', 'correct horse battery staple']) assert.strictEqual(Passphrase.strength(p).level, 'fair', p);
+  assert.strictEqual(Passphrase.strength('correct horse battery staple').level, 'fair');
   for (const p of ['tiger-maple-orbit-quilt-sunday', 'tiger maple orbit quilt sunday bridge', 'Xk9#mQ2!vL7p', 'كلمة سر طويلة جدا للمزامنة']) {
     assert.strictEqual(Passphrase.strength(p).level, 'strong', p);
   }

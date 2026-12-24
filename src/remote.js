@@ -128,7 +128,10 @@ async function deviceKey(b64) {
 // The key itself is agreed by ECDH (P-256): each side sends only a public
 // key, so someone who has the sync passphrase and records the pairing still
 // can't work out the phone's key. The six digits both screens show come from
-// both public keys: if someone swapped a key in between, they differ.
+// both public keys. The phone first sends only a hash of its key (pairStart)
+// and the key itself after it has the computer's (pair), so someone in
+// between must pick their keys before seeing the phone's, and can't try key
+// after key until the two codes happen to match.
 function pairingKeys() {
   return subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
 }
@@ -149,6 +152,11 @@ async function sharedKey(privateKey, peerB64) {
   const base = await subtle().importKey('raw', secret, 'HKDF', false, ['deriveBits']);
   const bits = await subtle().deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: utf8.encode('najwa-pair'), info: utf8.encode('v1') }, base, 256);
   return toBase64(new Uint8Array(bits));
+}
+
+// What the phone commits to in pairStart (see above).
+async function pairingCommit(pub) {
+  return toBase64(new Uint8Array(await subtle().digest('SHA-256', utf8.encode(`najwa-pair-commit.${pub}`))));
 }
 
 async function pairingCode(phonePub, computerPub) {
@@ -678,17 +686,16 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
     }
     const keys = await pairingKeys();
     const pub = await publicKey(keys);
-    const deviceId = globalThis.crypto.randomUUID();
     const url = await locate(computer, { fresh: true, sync: true });
     const tooOld = () => new RemoteError(`Najwa AI Plus on ${computer.name} is too old to pair phones. Update it there first.`);
-    const start = await call(url, 'pairStart', { deviceId, pub, name: String(name || 'Phone').slice(0, 60) }, { timeoutMs: 15000 }).catch((err) => {
+    const start = await call(url, 'pairStart', { commit: await pairingCommit(pub), name: String(name || 'Phone').slice(0, 60) }, { timeoutMs: 15000 }).catch((err) => {
       throw err.message === 'error 400' ? tooOld() : err;
     });
-    if (!start || typeof start.pub !== 'string' || typeof start.ticket !== 'string') throw tooOld();
+    if (!start || typeof start.pub !== 'string' || typeof start.ticket !== 'string' || !DEVICE_ID.test(String(start.deviceId || ''))) throw tooOld();
     const key = await sharedKey(keys.privateKey, start.pub);
     onCode(await pairingCode(pub, start.pub));
-    await call(url, 'pair', { ticket: start.ticket }, { timeoutMs: 150000 });
-    await pairings.set(computerId, { deviceId, key });
+    await call(url, 'pair', { ticket: start.ticket, pub }, { timeoutMs: 150000 });
+    await pairings.set(computerId, { deviceId: start.deviceId, key });
     return true;
   }
 
@@ -707,4 +714,4 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
   return { listModels, streamChat, approve, answerOn, agentOn, locate, call, watch, pushed, file, pair, unpair };
 }
 
-module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, DEVICE_ID, deviceKey, pairingKeys, publicKey, sharedKey, pairingCode, splitRequest, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };
+module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, DEVICE_ID, deviceKey, pairingKeys, publicKey, sharedKey, pairingCommit, pairingCode, splitRequest, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };

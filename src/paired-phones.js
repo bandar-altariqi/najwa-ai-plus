@@ -9,7 +9,7 @@
 
 'use strict';
 
-const { deviceKey, DEVICE_ID, pairingKeys, publicKey, sharedKey, pairingCode } = require('./remote');
+const { deviceKey, DEVICE_ID, pairingKeys, publicKey, sharedKey, pairingCommit, pairingCode } = require('./remote');
 
 const FILE = 'paired-phones.json';
 const SEEN_WRITE_MS = 60 * 1000;   // "last connection" is written at most this often
@@ -43,6 +43,7 @@ function pairedPhones({ storage, secrets = { encrypt: (s) => s, decrypt: (s) => 
       if (!DEVICE_ID.test(String(id || ''))) throw new Error('Not a device id.');
       await deviceKey(key);
       const all = await load();
+      if (all[id]) throw new Error('That phone is already paired.');
       all[id] = { name: String(name || 'Phone').slice(0, 60), key: secrets.encrypt(key), addedAt: Date.now(), lastSeen: null };
       keys.delete(id);
       await save();
@@ -71,6 +72,13 @@ function pairedPhones({ storage, secrets = { encrypt: (s) => s, decrypt: (s) => 
       return keys.get(id);
     },
 
+    // Whether `id` is paired, without waiting (false until the list is loaded: see load()).
+    has(id) {
+      return !!(phones && phones[id]);
+    },
+
+    load,
+
     async name(id) {
       const p = (await load())[id];
       return p ? p.name : null;
@@ -89,27 +97,29 @@ function pairedPhones({ storage, secrets = { encrypt: (s) => s, decrypt: (s) => 
 }
 
 // The computer's side of pairing (src/remote.js pair), as request handlers.
-//   pairStart: the phone's public key in, this computer's out, and a ticket.
-//   pair:      asks the person (ask(name, code)), and keeps the phone's key if allowed.
+//   pairStart: a hash of the phone's public key in; this computer's public
+//              key, a ticket and the phone's new id (chosen here) out.
+//   pair:      the phone's public key, checked against the hash; asks the
+//              person (ask(name, code)), and keeps the phone's key if allowed.
 //   unpair:    a paired phone forgets itself here too.
 // `getPhones` returns the pairedPhones list; `onChange` runs after it changes.
 function pairingHandlers({ getPhones, ask, computerName = () => 'this computer', onChange = () => {}, now = () => Date.now() }) {
-  const pending = new Map();   // ticket -> { key, code, deviceId, name, at }
+  const pending = new Map();   // ticket -> { keys, pub, commit, deviceId, name, at }
   const prune = () => {
     for (const [t, p] of pending) if (now() - p.at > PAIR_TTL_MS) pending.delete(t);
   };
   return {
     async pairStart(msg) {
       if (msg.pairedDevice) throw new Error('This phone is already paired.');
-      if (!DEVICE_ID.test(String(msg.deviceId || ''))) throw new Error('Not a pairing request.');
+      if (typeof msg.commit !== 'string' || msg.commit.length !== 44) throw new Error('Not a pairing request.');
       prune();
       if (pending.size >= MAX_PENDING) throw new Error('Too many phones are asking to pair. Try again in a few minutes.');
       const keys = await pairingKeys();
       const pub = await publicKey(keys);
-      const key = await sharedKey(keys.privateKey, msg.pub);
       const ticket = globalThis.crypto.randomUUID();
-      pending.set(ticket, { key, code: await pairingCode(String(msg.pub), pub), deviceId: msg.deviceId, name: String(msg.name || 'Phone').slice(0, 60), at: now() });
-      return { pub, ticket };
+      const deviceId = globalThis.crypto.randomUUID();
+      pending.set(ticket, { keys, pub, commit: msg.commit, deviceId, name: String(msg.name || 'Phone').slice(0, 60), at: now() });
+      return { pub, ticket, deviceId };
     },
     async pair(msg) {
       if (msg.pairedDevice) throw new Error('This phone is already paired.');
@@ -117,8 +127,11 @@ function pairingHandlers({ getPhones, ask, computerName = () => 'this computer',
       const p = pending.get(String(msg.ticket || ''));
       pending.delete(String(msg.ticket || ''));
       if (!p) throw new Error('That pairing request expired. Try again from the phone.');
-      if (!(await ask(p.name, p.code))) throw new Error(`Pairing wasn't allowed on ${computerName()}.`);
-      await getPhones().add(p.deviceId, p.name, p.key);
+      // The key must be the one the phone committed to before it saw this computer's.
+      if (typeof msg.pub !== 'string' || (await pairingCommit(msg.pub)) !== p.commit) throw new Error('Not a pairing request.');
+      const key = await sharedKey(p.keys.privateKey, msg.pub);
+      if (!(await ask(p.name, await pairingCode(msg.pub, p.pub)))) throw new Error(`Pairing wasn't allowed on ${computerName()}.`);
+      await getPhones().add(p.deviceId, p.name, key);
       onChange();
       return { ok: true };
     },

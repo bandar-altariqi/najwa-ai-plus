@@ -24,6 +24,19 @@
   function bits(text) {
     const p = String(text || '').normalize('NFC');
     if (!p) return 0;
+    const whole = charBits(p);
+    // Words (letters only) count as words: "tiger-maple-42" is two guesses from a
+    // word list and a number, not 14 random characters. A random part counts as
+    // random characters, so a random password with a "-" in it stays strong.
+    const parts = p.split(/[\s\-_.,]+/).filter(Boolean);
+    if (parts.length < 2) return Math.max(0, Math.round(whole));
+    const byParts = parts.reduce((sum, w) => sum + (/^\p{L}+$/u.test(w) ? Math.min(12.9, charBits(w)) : charBits(w)), 0);
+    return Math.max(0, Math.round(Math.min(whole, byParts)));
+  }
+
+  // Bits from the kinds of characters and the length, after runs, repeats
+  // and common passwords are squeezed to one character.
+  function charBits(p) {
     let pool = 0;
     if (/[a-z]/.test(p)) pool += 26;
     if (/[A-Z]/.test(p)) pool += 26;
@@ -36,12 +49,7 @@
     let plain = p;
     for (const c of COMMON) plain = plain.replace(new RegExp(c, 'gi'), '#');
     const squeezed = plain.replace(/(.)\1+/g, '$1').replace(/(?:0123|1234|2345|3456|4567|5678|6789|abcd|bcde|cdef|qwer|wert|asdf)/gi, '#');
-    let b = squeezed.length * Math.log2(Math.max(pool, 2));
-    // Words (letters only) cap it: "tiger-maple-orbit" is three guesses from a word list,
-    // not 17 random characters. A random password with a "-" in it isn't words.
-    const words = p.split(/[\s\-_.,]+/).filter(Boolean);
-    if (words.length >= 2 && words.every((w) => /^\p{L}+$/u.test(w))) b = Math.min(b, words.length * 12.9);
-    return Math.max(0, Math.round(b));
+    return squeezed.length * Math.log2(Math.max(pool, 2));
   }
 
   // 'weak', 'fair' or 'strong', with what to tell the person.

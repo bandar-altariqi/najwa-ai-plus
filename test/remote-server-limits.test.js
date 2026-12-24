@@ -182,6 +182,9 @@ test('behind a tunnel, failures count per visitor (CF-Connecting-IP), only when 
   assert.strictEqual(failureBucket(req('::1', '203.0.113.7')), 'tunnel 203.0.113.7');
   assert.strictEqual(failureBucket(req('::ffff:127.0.0.1', '203.0.113.7')), 'tunnel 203.0.113.7');
   assert.strictEqual(failureBucket(req('127.0.0.1')), '127.0.0.1');
+  // Only an IP address counts: anything else is ignored.
+  assert.strictEqual(failureBucket(req('127.0.0.1', '*')), '127.0.0.1');
+  assert.strictEqual(failureBucket(req('127.0.0.1', 'tunnel *')), '127.0.0.1');
   // A device on the network can't pick its bucket.
   assert.strictEqual(failureBucket(req('192.168.1.9', '203.0.113.7')), '192.168.1.9');
   assert.strictEqual(failureBucket(req('::ffff:192.168.1.9', '127.0.0.1')), '::ffff:192.168.1.9');

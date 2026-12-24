@@ -31,6 +31,7 @@ async function computer(key, { allow = async () => true, unpaired = true } = {})
     host: '127.0.0.1',
     getKey: async () => linkKey(key),
     deviceKey: (id) => phones.key(id),
+    isPaired: (id) => phones.has(id),
     allowUnpaired: () => state.unpaired,
     onDevice: (id) => phones.seen(id),
     handlers: {
@@ -213,19 +214,57 @@ test('someone with the sync passphrase who records a whole pairing still can\'t 
   }
 });
 
-test('a pairing ticket works once, and only a few pairings can wait at a time', async () => {
+test('a pairing ticket works once, the phone\'s key must match what it committed to, and only a few can wait', async () => {
   let asked = 0;
-  const handlers = pairingHandlers({ getPhones: () => ({ add: async () => {} }), ask: async () => { asked++; return true; } });
-  const { pairingKeys, publicKey } = require('../src/remote');
+  const added = [];
+  const handlers = pairingHandlers({ getPhones: () => ({ add: async (id) => added.push(id) }), ask: async () => { asked++; return true; } });
+  const { pairingKeys, publicKey, pairingCommit } = require('../src/remote');
   const pub = await publicKey(await pairingKeys());
-  const start = await handlers.pairStart({ deviceId: 'phone-0001', pub, name: 'A' });
-  assert.deepStrictEqual(await handlers.pair({ ticket: start.ticket }), { ok: true });
-  await assert.rejects(handlers.pair({ ticket: start.ticket }), /expired/);
-  await assert.rejects(handlers.pair({ ticket: 'made-up' }), /expired/);
-  await assert.rejects(handlers.pairStart({ deviceId: 'phone-0002', pub: 'not a key', name: 'B' }), /Not a pairing request/);
-  for (let i = 0; i < 4; i++) await handlers.pairStart({ deviceId: `phone-100${i}`, pub, name: 'C' });
-  await assert.rejects(handlers.pairStart({ deviceId: 'phone-2000', pub, name: 'D' }), /Too many/);
+  const other = await publicKey(await pairingKeys());
+  const commit = await pairingCommit(pub);
+  // A key other than the one committed to (someone in between swapping it) is refused, before anyone is asked.
+  const swapped = await handlers.pairStart({ commit, name: 'A' });
+  await assert.rejects(handlers.pair({ ticket: swapped.ticket, pub: other }), /Not a pairing request/);
+  const start = await handlers.pairStart({ commit, name: 'A' });
+  assert.match(start.deviceId, /^[0-9a-f-]{36}$/);   // chosen by the computer
+  assert.deepStrictEqual(await handlers.pair({ ticket: start.ticket, pub }), { ok: true });
+  assert.deepStrictEqual(added, [start.deviceId]);
+  await assert.rejects(handlers.pair({ ticket: start.ticket, pub }), /expired/);
+  await assert.rejects(handlers.pair({ ticket: 'made-up', pub }), /expired/);
+  await assert.rejects(handlers.pairStart({ commit: 'short', name: 'B' }), /Not a pairing request/);
+  for (let i = 0; i < 4; i++) await handlers.pairStart({ commit, name: 'C' });
+  await assert.rejects(handlers.pairStart({ commit, name: 'D' }), /Too many/);
   assert.strictEqual(asked, 1);
+});
+
+test('a phone can\'t take over another phone\'s pairing by reusing its id', async () => {
+  const phones = pairedPhones({ storage: await tmpStorage() });
+  await phones.add('abcdefgh-1234', 'Pixel', toBase64(new Uint8Array(32)));
+  await assert.rejects(phones.add('abcdefgh-1234', 'Someone else', toBase64(new Uint8Array(32).fill(1))), /already paired/);
+});
+
+test('a paired phone still gets in while strangers fill the tunnel-wide limit', async () => {
+  const key = syncKey();
+  const pc = await computer(key);
+  const url = `http://127.0.0.1:${pc.server.port}${PATH}`;
+  try {
+    const p = phone(key, pc.entry);
+    await p.client.pair('desk', 'Pixel');
+    // 100 refused tries through the tunnel, each from a different made-up address.
+    for (let i = 0; i < 100; i++) await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': `198.51.100.${i}` }, body: 'not encrypted' });
+    const stranger = await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.5' }, body: await lock(await linkKey(key), { op: 'hello', ts: Date.now(), nonce: `s${Math.random()}` }) });
+    assert.strictEqual(stranger.status, 429);
+    // The paired phone, through the same tunnel: let in.
+    const tunnelPhone = remoteComputers({
+      getKey: async () => key,
+      getComputers: async () => ({ desk: pc.entry }),
+      pairings: { get: async () => p.kept.get('desk'), set: async () => {} },
+      fetch: (u, opts) => fetch(u, { ...opts, headers: { ...(opts.headers || {}), 'CF-Connecting-IP': '203.0.113.7' } })
+    });
+    assert.deepStrictEqual(await tunnelPhone.listModels(), ['qwen3:8b (Desk)']);
+  } finally {
+    await pc.server.close();
+  }
 });
 
 test('two computers listed at the same address each get the right key', async () => {

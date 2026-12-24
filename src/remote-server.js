@@ -68,7 +68,8 @@ function failureBucket(req) {
   const ip = (req.socket && req.socket.remoteAddress) || '';
   const loopback = /^(127\.|::1$|::ffff:127\.)/.test(ip);
   const said = loopback && req.headers ? String(req.headers['cf-connecting-ip'] || '').trim() : '';
-  return said ? `tunnel ${said.slice(0, 64)}` : ip;
+  // Only an IP address (anything else, like "*", is ignored).
+  return /^[0-9A-Fa-f:.]{2,45}$/.test(said) ? `tunnel ${said}` : ip;
 }
 
 // What a phone that isn't paired may still do when only paired phones are
@@ -81,12 +82,13 @@ const UNPAIRED_OPS = new Set(['hello', 'pairStart', 'pair']);
  *                       is the paired phone's id (null for the sync key), set here, never by the phone
  * @param deviceKey      async (id) => a paired phone's AES-GCM key, or null (removed, unknown)
  * @param allowUnpaired  () => whether phones may use the sync key's link key (not only 'hello' and 'pair')
+ * @param isPaired       (id) => whether that id is a paired phone (no await: checked before the key)
  * @param onDevice       (id) => a paired phone was let in (for "last connection")
  * @param onRequest      ({ from, device, phone, name, op, ok, why }) => each request, let in or
  *                       refused (src/connection-log.js); never what was in it
  * @param limits         overrides for the limits above, for tests
  */
-function startRemoteServer({ getKey, handlers, deviceKey = async () => null, allowUnpaired = () => true, onDevice = () => {}, onRequest = () => {}, port = PORT, host = '0.0.0.0', heartbeatMs = 15000, graceMs = 5 * 60 * 1000, awayMs = AWAY_MS, limits = {} }) {
+function startRemoteServer({ getKey, handlers, deviceKey = async () => null, allowUnpaired = () => true, isPaired = () => false, onDevice = () => {}, onRequest = () => {}, port = PORT, host = '0.0.0.0', heartbeatMs = 15000, graceMs = 5 * 60 * 1000, awayMs = AWAY_MS, limits = {} }) {
   const maxBody = limits.maxBody ?? MAX_BODY;
   const smallBody = limits.smallBody ?? SMALL_BODY;
   const maxBigReads = limits.maxBigReads ?? MAX_BIG_READS;
@@ -104,7 +106,8 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
   // Through a tunnel, the address is the one the tunnel says (failureBucket).
   // A tunnel other than Cloudflare's may pass on whatever the sender wrote
   // there, so all of them together also have a limit (TUNNEL_SHARE times one
-  // address's): a new made-up address for each try gets no further.
+  // address's): a new made-up address for each try gets no further. Paired
+  // phones aren't held up by it, so a stranger's flood can't lock them out.
   const TUNNEL_ALL = 'tunnel *';
   const over = (ip, limit) => {
     const f = failures.get(ip);
@@ -115,7 +118,16 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
     }
     return f.count >= limit;
   };
-  const blocked = (ip) => over(ip, maxFailures) || (ip.startsWith('tunnel ') && over(TUNNEL_ALL, maxFailures * TUNNEL_SHARE));
+  const blocked = (ip) => over(ip, maxFailures);
+  const tunnelBlocked = (ip, body) => {
+    if (!ip.startsWith('tunnel ') || !over(TUNNEL_ALL, maxFailures * TUNNEL_SHARE)) return false;
+    try {
+      const { deviceId } = splitRequest(body.trim());
+      return !(deviceId && isPaired(deviceId));
+    } catch {
+      return true;
+    }
+  };
   const failed = (ip) => {
     const now = Date.now();
     for (const [a, f] of failures) if (now - f.since > failWindowMs) failures.delete(a);
@@ -219,6 +231,11 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
     }
     const body = await readBody(req, res);
     if (body === null) return;
+    if (tunnelBlocked(ip, body)) {
+      note({ ok: false, why: 'too many' });
+      res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
+      return;
+    }
 
     const linkKey = await getKey();
     if (!linkKey) {
