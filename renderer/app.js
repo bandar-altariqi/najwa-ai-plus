@@ -2035,10 +2035,27 @@ function acceptQueued(chat, entry) {
 function drawQueued() {
   const list = (S.current && queued.get(S.current)) || [];
   el.queued.hidden = !list.length;
+  // "Send now" while this device runs the reply (one on another device can only be stopped there).
+  const canInterrupt = isStreaming(S.current);
   el.queued.replaceChildren(...list.map((q, i) => h('div', { class: 'queued-item' },
     h('div', { class: 'queued-body' },
       h('span', { class: 'queued-label', text: Lease.text('queued') }),
       h('span', { class: 'queued-text', dir: 'auto', text: q.text || attachmentLabel(q.images.length, (q.files || []).length) })),
+    canInterrupt ? h('button', {
+      class: 'btn queued-now',
+      title: Lease.text('sendNowHint'),
+      text: Lease.text('sendNow'),
+      onclick: () => {
+        const now = queued.get(S.current) || [];
+        const at = now.indexOf(q);
+        if (at < 0) return;
+        // This one goes first; the others still wait their turn.
+        now.splice(at, 1);
+        queued.set(S.current, [q, ...now]);
+        interruptFor(S.current);
+        drawQueued();
+      }
+    }) : null,
     h('button', {
       class: 'icon-btn queued-remove',
       title: Lease.text('removeQueued'),

@@ -630,11 +630,13 @@ details.thinking summary { cursor: pointer; }
 /* Messages written while a reply is still coming: sent when it's done. */
 .queued { max-width: 768px; margin: 0 auto 8px; display: flex; flex-direction: column; gap: 6px; }
 .queued[hidden] { display: none; }
-.queued-item { display: flex; align-items: center; gap: 8px; align-self: flex-end; max-width: 85%; padding-block: 6px; padding-inline: 14px 6px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--bg-user); opacity: .75; }
+.queued-item { display: flex; align-items: center; gap: 8px; align-self: flex-end; max-width: 85%; padding-block: 6px; padding-inline: 14px 6px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--bg-user); }
+.queued-body, .queued-remove { opacity: .75; }
 .queued-body { flex: 1; min-width: 0; }
 .queued-label { display: block; font-size: 11px; color: var(--text-dim); }
 .queued-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queued-remove { flex: none; font-size: 18px; line-height: 1; }
+.queued-now { flex: none; padding: 4px 10px; font-size: 12.5px; }
 /* What's about to be sent: lined up with the message box above it, with room
    for each picture's × at its corner. */
 .attachments { max-width: 768px; margin: 0 auto 8px; padding: 8px 8px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

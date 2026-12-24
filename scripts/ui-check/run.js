@@ -334,6 +334,30 @@ const srv = http.createServer((req, res) => {
   await page.waitForTimeout(300);
   const chosen = await page.evaluate(() => ({ value: el.modelSelect.value, button: document.querySelector('#modelBtn .model-btn-name').textContent, open: !!document.querySelector('dialog.modal') }));
   out(`phone: choosing one closes the sheet and uses it (${JSON.stringify(chosen)})`, chosen.value === 'ollama::llama3.2' && chosen.button === 'llama3.2' && !chosen.open);
+  // A message waiting while this device runs a reply: "Send now" moves it first and stops the reply.
+  const sendNow = await page.evaluate(() => {
+    document.querySelectorAll('dialog.modal').forEach((d) => d.close());
+    const before = S.current;
+    const chat = { id: 'ui-check-queue', title: 'Queue', messages: [] };
+    S.current = chat;
+    const aborted = [];
+    const abort = api.ai.abort;
+    api.ai.abort = (id) => { aborted.push(id); };
+    S.requests.set('ui-check-req', { chat, msg: { model: 'computer::x', tools: [] } });
+    queued.set(chat, [queueEntry('first', []), queueEntry('This Linux I meant', [])]);
+    drawQueued();
+    const buttons = [...el.queued.querySelectorAll('.queued-now')];
+    buttons[1].click();
+    const order = queued.get(chat).map((q) => q.text);
+    const r = S.requests.get('ui-check-req');
+    S.requests.delete('ui-check-req');
+    queued.delete(chat);
+    drawQueued();
+    api.ai.abort = abort;
+    S.current = before;
+    return { buttons: buttons.length, order, aborted, interrupted: !!r.interrupted, label: buttons[0].textContent };
+  });
+  out(`queue: "Send now" on a waiting message sends it first and stops the reply (${JSON.stringify(sendNow)})`, !!sendNow && sendNow.buttons === 2 && sendNow.order[0] === 'This Linux I meant' && sendNow.aborted[0] === 'ui-check-req' && sendNow.interrupted && sendNow.label === 'Send now');
   if (errs.length) { failed++; console.log('page errors:', errs); }
   console.log(failed ? `${failed} failed` : `All passed. Screenshots in ${SHOTS}`);
   await browser.close(); srv.close();

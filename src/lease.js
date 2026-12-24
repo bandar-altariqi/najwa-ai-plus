@@ -158,6 +158,8 @@
       stopFailed: (name) => `Couldn't stop it from here: the reply is running on ${name}. Stop it there.`,
       queued: () => 'Queued',
       removeQueued: () => 'Remove from the queue',
+      sendNow: () => 'Send now',
+      sendNowHint: () => 'Stops the reply here (what it wrote is kept) and sends this message now.',
       busy: () => 'A reply is already being written in this chat. Wait for it to finish, or stop it first. Your message is kept.'
     },
     ar: {
@@ -169,6 +171,8 @@
       stopFailed: (name) => `تعذّر الإيقاف من هنا لأن الرد يعمل على ${name}. أوقفه من هناك.`,
       queued: () => 'بالانتظار',
       removeQueued: () => 'إزالة من قائمة الانتظار',
+      sendNow: () => 'أرسل الآن',
+      sendNowHint: () => 'يتوقف الرد هنا مع حفظ ما كُتب، وتُرسَل هذه الرسالة الآن.',
       busy: () => 'يوجد رد قيد الكتابة في هذه المحادثة. انتظر حتى ينتهي أو أوقفه أولًا، ورسالتك محفوظة.'
     }
   };
