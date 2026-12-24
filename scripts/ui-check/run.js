@@ -358,6 +358,15 @@ const srv = http.createServer((req, res) => {
     return { buttons: buttons.length, order, aborted, interrupted: !!r.interrupted, label: buttons[0].textContent };
   });
   out(`queue: "Send now" on a waiting message sends it first and stops the reply (${JSON.stringify(sendNow)})`, !!sendNow && sendNow.buttons === 2 && sendNow.order[0] === 'This Linux I meant' && sendNow.aborted[0] === 'ui-check-req' && sendNow.interrupted && sendNow.label === 'Send now');
+  // A computer's model is told which system that computer runs (published through sync), so it doesn't guess Windows.
+  const osNote = await page.evaluate(() => {
+    const before = S.settings.computers;
+    S.settings.computers = { hp: { id: 'hp', name: 'bandar9994-HP-EliteDesk', os: 'Linux', enabled: true } };
+    const text = modelIdentity({ provider: 'computer', model: 'deepseek-flash (bandar9994-HP-EliteDesk, DeepSeek)' });
+    S.settings.computers = before;
+    return text;
+  });
+  out(`identity: a computer's model is told that computer runs Linux (${JSON.stringify(osNote.slice(-120))})`, /That computer runs Linux\./.test(osNote) && /"deepseek-flash"/.test(osNote));
   if (errs.length) { failed++; console.log('page errors:', errs); }
   console.log(failed ? `${failed} failed` : `All passed. Screenshots in ${SHOTS}`);
   await browser.close(); srv.close();

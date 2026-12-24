@@ -3004,9 +3004,15 @@ function modelIdentity(model) {
   else how = `running on the user's own server through ${providerLabel(model.provider)}`;
   // From the phone, a computer's model runs its tools on the computer (which
   // is what the user usually means by "this device" there).
-  const where2 = model.provider === 'computer' && where === 'phone'
+  let where2 = model.provider === 'computer' && where === 'phone'
     ? ' The user is writing on their phone; anything you run (tools, commands) runs on that computer, not on the phone.'
     : '';
+  // Which system the computer runs, so the model doesn't assume Windows: the
+  // one it's used through (published through sync), or this computer.
+  const via = model.provider === 'computer' && /\(([^,()]+)(?:, [^()]+)?\)$/.exec(displayModel(model.model));
+  const used = via && Object.values(S.settings.computers || {}).find((c) => c && c.name === via[1]);
+  const system = used ? used.os : where === 'computer' ? { linux: 'Linux', darwin: 'macOS', win32: 'Windows' }[S.info && S.info.platform] : '';
+  if (system) where2 += ` ${model.provider === 'computer' ? 'That computer' : 'The user\'s computer'} runs ${system}.`;
   return `The AI model answering in this chat is "${name}", ${how}, used through ${appName()}. If asked which model you are or who made you, say that: don't claim to be another model or from another company. Other AI programs that may be running on the user's devices (such as Hermes, Ollama or LM Studio) are not you.${where2}`;
 }
 

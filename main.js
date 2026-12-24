@@ -17,7 +17,7 @@ const { isAllowedExternal } = require('./renderer/report');
 const I18n = require('./renderer/i18n');
 const tr = (text) => I18n.t(text);
 const { desktopGoogleAuth } = require('./src/google-auth-desktop');
-const { linkKey, lock, unlock, publicAddress, computerEntry, NAJWA_PATH } = require('./src/remote');
+const { linkKey, lock, unlock, publicAddress, computerEntry, osName, NAJWA_PATH } = require('./src/remote');
 const { pairedPhones, pairingHandlers } = require('./src/paired-phones');
 const { connectionLog } = require('./src/connection-log');
 const { startRemoteServer, localAddresses } = require('./src/remote-server');
@@ -766,7 +766,7 @@ async function doUpdateRemote() {
     const known = (settings.computers || {})[id];
     if (remote) {
       // The tag says which sync key it uses (phones skip other keys' computers).
-      await storage.publishComputer(id, computerEntry({ id, name: computerName(), addrs: onlyPublic ? [] : localAddresses(), port: remote.port, tag: await sync.computerTag() }, publicUrl));
+      await storage.publishComputer(id, computerEntry({ id, name: computerName(), os: osName(process.platform), addrs: onlyPublic ? [] : localAddresses(), port: remote.port, tag: await sync.computerTag() }, publicUrl));
     } else if (known && (known.enabled || known.urls)) {
       await storage.publishComputer(id, computerEntry(known, '', false));
     }

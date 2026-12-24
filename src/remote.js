@@ -76,6 +76,12 @@ function computerEntry(info, publicUrl, sharing = true) {
   return sharing ? { ...rest, ...(publicUrl ? { urls: [publicUrl] } : {}), enabled: true } : { ...rest, enabled: false };
 }
 
+// A system's name for people and models ("Linux", not "linux"): a computer
+// says which it runs (computerEntry os), so a model on it doesn't guess.
+function osName(platform) {
+  return { linux: 'Linux', darwin: 'macOS', win32: 'Windows' }[platform] || '';
+}
+
 // What to check when a computer can't be reached.
 function reachHint(c) {
   return Array.isArray(c.urls) && c.urls.length
@@ -719,4 +725,4 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
   return { listModels, streamChat, approve, answerOn, agentOn, locate, call, watch, pushed, file, pair, unpair };
 }
 
-module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, DEVICE_ID, deviceKey, pairingKeys, publicKey, sharedKey, pairingCommit, pairingCode, splitRequest, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };
+module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, osName, DEVICE_ID, deviceKey, pairingKeys, publicKey, sharedKey, pairingCommit, pairingCode, splitRequest, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };

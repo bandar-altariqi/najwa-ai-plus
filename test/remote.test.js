@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { linkKey, lock, remoteComputers, PATH, NAJWA_PATH, publicAddress, computerUrls, computerEntry } = require('../src/remote');
+const { linkKey, lock, remoteComputers, PATH, NAJWA_PATH, publicAddress, computerUrls, computerEntry, osName } = require('../src/remote');
 const { startRemoteServer, localAddresses } = require('../src/remote-server');
 const { toBase64 } = require('../src/sync');
 const { Storage } = require('../src/storage');
@@ -583,4 +583,13 @@ test('"Only through my public address": the server listens on 127.0.0.1 only, an
   assert.match(main, /addrs: onlyPublic \? \[\] : localAddresses\(\)/);
   assert.match(main, /remoteHost !== host/);
   assert.match(main, /!!saved\.shareOnlyPublic !== onlyPublic/);
+});
+
+test('a computer says which system it runs, by its name for people', () => {
+  assert.strictEqual(osName('linux'), 'Linux');
+  assert.strictEqual(osName('darwin'), 'macOS');
+  assert.strictEqual(osName('win32'), 'Windows');
+  assert.strictEqual(osName('aix'), '');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /computerEntry\(\{ id, name: computerName\(\), os: osName\(process\.platform\),/);
 });
