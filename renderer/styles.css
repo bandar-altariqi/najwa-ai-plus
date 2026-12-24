@@ -1309,3 +1309,15 @@ p.mono { font-family: inherit; font-size: 13px; word-break: normal; overflow-wra
 .skill-text .help { margin: 2px 0 0; }
 .skill-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .skill-where { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
+
+/* Najwa AI Plus: pairing a phone (Settings → Use from your phone) */
+.pair-code { font-size: 32px; font-weight: 700; letter-spacing: 0.2em; text-align: center; font-variant-numeric: tabular-nums; margin: 8px 0; }
+.paired-phone { align-items: center; gap: 12px; margin: 6px 0; }
+.paired-phone-text { flex: 1; min-width: 0; }
+.connections { margin-top: 10px; }
+.connections summary { cursor: pointer; font-weight: 600; }
+.connection-log { max-height: 260px; overflow: auto; margin: 6px 0; font-size: 12px; }
+.connection { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.connection-when { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.connection-result { margin-inline-start: auto; }
+.connection.refused .connection-result { color: var(--danger); }

@@ -10,7 +10,7 @@
 
 const http = require('http');
 const os = require('os');
-const { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, lock, unlock } = require('./remote');
+const { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, lock, unlock, splitRequest } = require('./remote');
 
 const MAX_BODY = 64 * 1024 * 1024;  // a chat with pictures (each about 350 KB here) can be big
 // Everything except a chat (hello, models, cancel, approve) is tiny. A body
@@ -30,6 +30,7 @@ const KEEP_ALIVE_MS = 5 * 1000;
 // no phone at all is it given up, and then it is marked as interrupted.
 const AWAY_MS = 60 * 60 * 1000;
 const MAX_FAILURES = 10;  // refused requests per address within FAIL_WINDOW_MS, then 429
+const TUNNEL_SHARE = 10;       // all addresses through a tunnel together: this many times one address's limit
 const FAIL_WINDOW_MS = 60 * 1000;
 
 // The pages the phone app runs in: iOS (capacitor://localhost) and Android
@@ -67,15 +68,27 @@ function failureBucket(req) {
   const ip = (req.socket && req.socket.remoteAddress) || '';
   const loopback = /^(127\.|::1$|::ffff:127\.)/.test(ip);
   const said = loopback && req.headers ? String(req.headers['cf-connecting-ip'] || '').trim() : '';
-  return said ? `tunnel ${said.slice(0, 64)}` : ip;
+  // Only an IP address (anything else, like "*", is ignored).
+  return /^[0-9A-Fa-f:.]{2,45}$/.test(said) ? `tunnel ${said}` : ip;
 }
 
+// What a phone that isn't paired may still do when only paired phones are
+// allowed: be found, and ask to pair.
+const UNPAIRED_OPS = new Set(['hello', 'pairStart', 'pair']);
+
 /**
- * @param getKey    async () => AES-GCM link key, or null when sharing is off
- * @param handlers  { op: async (msg, { emit, signal }) => result }
- * @param limits    overrides for the limits above, for tests
+ * @param getKey         async () => AES-GCM link key, or null when sharing is off
+ * @param handlers       { op: async (msg, { emit, signal }) => result }; msg.pairedDevice
+ *                       is the paired phone's id (null for the sync key), set here, never by the phone
+ * @param deviceKey      async (id) => a paired phone's AES-GCM key, or null (removed, unknown)
+ * @param allowUnpaired  () => whether phones may use the sync key's link key (not only 'hello' and 'pair')
+ * @param isPaired       (id) => whether that id is a paired phone (no await: checked before the key)
+ * @param onDevice       (id) => a paired phone was let in (for "last connection")
+ * @param onRequest      ({ from, device, phone, name, op, ok, why }) => each request, let in or
+ *                       refused (src/connection-log.js); never what was in it
+ * @param limits         overrides for the limits above, for tests
  */
-function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', heartbeatMs = 15000, graceMs = 5 * 60 * 1000, awayMs = AWAY_MS, limits = {} }) {
+function startRemoteServer({ getKey, handlers, deviceKey = async () => null, allowUnpaired = () => true, isPaired = () => false, onDevice = () => {}, onRequest = () => {}, port = PORT, host = '0.0.0.0', heartbeatMs = 15000, graceMs = 5 * 60 * 1000, awayMs = AWAY_MS, limits = {} }) {
   const maxBody = limits.maxBody ?? MAX_BODY;
   const smallBody = limits.smallBody ?? SMALL_BODY;
   const maxBigReads = limits.maxBigReads ?? MAX_BIG_READS;
@@ -89,22 +102,38 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
 
   // Counts requests from an address that were refused as not coming from a
   // paired phone (bad key, replay, old clock). Past the limit, the address is
-  // told to wait before anything of its request is read.
-  const blocked = (ip) => {
+  // told to wait after the first bytes of its request (see pairedTry).
+  // Through a tunnel, the address is the one the tunnel says (failureBucket).
+  // A tunnel other than Cloudflare's may pass on whatever the sender wrote
+  // there, so all of them together also have a limit (TUNNEL_SHARE times one
+  // address's): a new made-up address for each try gets no further. Paired
+  // phones aren't held up by it, so a stranger's flood can't lock them out.
+  const TUNNEL_ALL = 'tunnel *';
+  const over = (ip, limit) => {
     const f = failures.get(ip);
     if (!f) return false;
     if (Date.now() - f.since > failWindowMs) {
       failures.delete(ip);
       return false;
     }
-    return f.count >= maxFailures;
+    return f.count >= limit;
   };
-  const failed = (ip) => {
+  const limited = (ip) => over(ip, maxFailures) || (ip.startsWith('tunnel ') && over(TUNNEL_ALL, maxFailures * TUNNEL_SHARE));
+  // Past a limit, a request is still read if it starts with a paired phone's
+  // id, so strangers can't lock paired phones out: only that phone's key gets
+  // it anywhere, and refusals under that id have their own limit.
+  const pairedTry = (start) => {
+    const m = /^\s*d1\.([A-Za-z0-9-]{8,64})\./.exec(start);
+    return !!m && isPaired(m[1]) && !over(`device ${m[1]}`, maxFailures * TUNNEL_SHARE);
+  };
+  const failed = (ip, deviceId = null) => {
     const now = Date.now();
     for (const [a, f] of failures) if (now - f.since > failWindowMs) failures.delete(a);
-    const f = failures.get(ip);
-    if (f) f.count++;
-    else failures.set(ip, { count: 1, since: now });
+    for (const b of [ip, ...(ip.startsWith('tunnel ') ? [TUNNEL_ALL] : []), ...(deviceId ? [`device ${deviceId}`] : [])]) {
+      const f = failures.get(b);
+      if (f) f.count++;
+      else failures.set(b, { count: 1, since: now });
+    }
   };
 
   const server = http.createServer((req, res) => {
@@ -122,7 +151,9 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
 
   // Reads the request body as text. Returns null (and answers) when it is too
   // big, too slow, or the address has been refused too often.
-  const readBody = async (req, res) => {
+  // `gate(start)`: for a request past a limit, decides from its first bytes
+  // whether to read the rest (false: 429, nothing more is read).
+  const readBody = async (req, res, gate = null) => {
     const length = Number(req.headers['content-length']);
     if (Number.isFinite(length) && length > maxBody) {
       res.writeHead(413, { Connection: 'close' }).end();
@@ -143,6 +174,10 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
     req.socket.on('timeout', idle);
     let size = 0;
     const chunks = [];
+    const tooMany = () => {
+      res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
+      return null;
+    };
     try {
       for await (const chunk of req) {
         size += chunk.length;
@@ -151,7 +186,12 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
           return null;
         }
         chunks.push(chunk);
+        if (gate && size >= 128) {
+          if (!gate(Buffer.concat(chunks).toString('utf8', 0, 128))) return tooMany();
+          gate = null;
+        }
       }
+      if (gate && !gate(Buffer.concat(chunks).toString('utf8', 0, 128))) return tooMany();
     } finally {
       if (big) bigReads--;
       req.socket.removeListener('timeout', idle);
@@ -186,34 +226,57 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
       return;
     }
     const ip = failureBucket(req);
-    if (blocked(ip)) {
-      res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
-      return;
-    }
-    const body = await readBody(req, res);
+    const note = (fields) => {
+      try {
+        onRequest({ from: ip, ...fields });
+      } catch {
+        // the log must never stop a request
+      }
+    };
+    const gate = limited(ip) ? (start) => pairedTry(start) || (note({ ok: false, why: 'too many' }), false) : null;
+    const body = await readBody(req, res, gate);
     if (body === null) return;
 
-    const key = await getKey();
-    if (!key) {
+    const linkKey = await getKey();
+    if (!linkKey) {
       res.writeHead(503).end();
       return;
     }
     let msg;
+    let key;
+    let deviceId = null;
     try {
-      msg = await unlock(key, body.trim());
+      let text;
+      ({ deviceId, text } = splitRequest(body.trim()));
+      key = deviceId ? await deviceKey(deviceId) : linkKey;
+      if (!key) throw new Error('not paired');
+      msg = await unlock(key, text);
     } catch {
-      failed(ip);
+      note({ ok: false, why: deviceId ? 'not paired' : 'wrong key', device: deviceId });
+      failed(ip, deviceId);
       res.writeHead(403).end();
       return;
     }
     const now = Date.now();
     for (const [n, t] of seen) if (now - t > 2 * MAX_SKEW_MS) seen.delete(n);
     if (typeof msg.nonce !== 'string' || seen.has(msg.nonce) || Math.abs(now - Number(msg.ts)) > MAX_SKEW_MS) {
-      failed(ip);
+      note({ ok: false, why: 'replay or clock', device: deviceId });
+      failed(ip, deviceId);
       res.writeHead(403).end();
       return;
     }
     seen.set(msg.nonce, now);
+    msg.pairedDevice = deviceId;
+    const who = { device: deviceId, phone: typeof msg.deviceId === 'string' ? msg.deviceId : null, name: typeof msg.deviceName === 'string' ? msg.deviceName : null, op: typeof msg.op === 'string' ? msg.op : null };
+    if (deviceId) onDevice(deviceId);
+    else if (!allowUnpaired() && !UNPAIRED_OPS.has(msg.op)) {
+      note({ ...who, ok: false, why: 'not paired' });
+      const write = open(res, key, msg.nonce);
+      await write({ t: 'error', code: 'unpaired', message: 'This computer only lets in paired phones. Pair this phone in Settings → Models & providers.' });
+      res.end();
+      return;
+    }
+    note({ ...who, ok: true });
     if (msg.op !== 'chat' && body.length > smallBody) {
       res.writeHead(413).end();
       return;

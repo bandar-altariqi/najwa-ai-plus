@@ -127,6 +127,7 @@ API keys are encrypted with your system keychain when one is available. To keep 
 How it works:
 
 - Everything is compressed and encrypted on the device (AES-256-GCM, with a key made from your passphrase by PBKDF2) before it is uploaded. Google or GitHub only ever hold encrypted files and cannot read your chats. The passphrase cannot be recovered, so keep it safe.
+- **Choose a long passphrase**, such as 5 or 6 random words, and keep it in a password manager. Anyone with your encrypted sync copy can try passphrases offline, and the same passphrase protects your phone's access to your computer. The form shows how strong it is as you type. A new sync needs at least 12 characters; an older one set up with 8 keeps working.
 - It syncs a few seconds after each change, when you open or come back to the app, every minute while it is open, and before the desktop app quits. A **✓ Synced** line under Settings in the sidebar shows the status. Click it to sync right away.
 - If the same chat changed on two devices before they synced, the messages are merged, so nothing is lost. Deleting a chat deletes it everywhere.
 - API keys and model server addresses stay on each device.
@@ -215,9 +216,25 @@ To use your computer's models from your phone anywhere (not only on your home Wi
   2. Run `cloudflared` for that tunnel on the computer.
   3. On the computer, in Settings → Models & providers → **Use from your phone**, enter the HTTPS address (`https://najwa.example.com`) under **Public address**.
 
-  The phone finds the address through sync, like the computer's other addresses, and uses whichever answers first. It must be `https://`, with nothing after the name. Requests stay encrypted with your sync passphrase, so the address alone doesn't let anyone in. Don't put Cloudflare Access in front of it: the app can't sign in to it. To restrict the hostname with WAF rules, allow only `POST` to `/najwa/v1` and `/balimda/v1` and block everything else: newer phones use `/najwa/v1` and fall back to `/balimda/v1` for an older desktop app, and older phones use `/balimda/v1`. The address is kept on this computer only and isn't synced, so give each computer its own.
+  The phone finds the address through sync, like the computer's other addresses, and uses whichever answers first. It must be `https://`, with nothing after the name. Requests stay encrypted with your sync passphrase, so the address alone doesn't let anyone in. Don't put Cloudflare Access in front of it: the app can't sign in to it. To restrict the hostname with WAF rules, allow only `POST` to `/najwa/v1` and `/balimda/v1` and block everything else: newer phones use `/najwa/v1` and fall back to `/balimda/v1` for an older desktop app, and older phones use `/balimda/v1`. The address is kept on this computer only and isn't synced, so give each computer its own. To close the port to your network entirely, turn on **Only through my public address**: the app then listens on this computer only (127.0.0.1), so the tunnel is the only way in, and your phone uses the public address even at home.
 
 Either way, Najwa AI (and `cloudflared`, for a tunnel) must stay running on the computer, and the computer must not sleep. **Keep this computer awake while sharing** takes care of that while the app is open.
+
+### Pairing your phone
+
+By default, any device set up with your sync passphrase can use your computer's models. Pairing gives each phone its own key, so you can cut off one phone (a lost one, say) without changing your sync passphrase or touching the others.
+
+1. On the phone, open Settings → Models & providers. Under **On your computer**, tap **Pair this phone** next to the computer.
+2. The computer asks **Pair a phone?** and shows a six-digit code. Click **Pair** only if the phone shows the same code.
+3. The computer lists the phone under **Paired phones**, with when it last connected. **Remove** cuts it off at its next request.
+
+Once all your phones are paired, turn off **Let in phones that aren't paired** on the computer. Then your sync passphrase alone isn't enough to use the computer (someone who has it can only ask to pair, which you'd have to allow at the computer), and a removed phone can't come back without pairing again. Phone keys stay on each device and are never synced. The phone and the computer agree the key without sending it (ECDH), so even someone who has your sync passphrase and records the pairing can't work it out; the six-digit code is made from both sides' public keys, so a key swapped in between shows a different code.
+
+### Seeing who connects
+
+The **Use from your phone** card on the computer shows, in one place, whether sharing is on, whether the public address answers (it checks by asking the computer through it, as a phone would), the last phone that connected, and a **Stop sharing now** button. Stopping also stops publishing the computer's addresses through sync.
+
+Under **Connections** is a log of the phones' requests: when, which device, from which address (through the tunnel or on your network), what kind of request, and whether it was let in or refused. It never holds what was in a request: no chats, keys or passphrases. Through a tunnel, the address is the one the tunnel reports (Cloudflare's CF-Connecting-IP); another tunnel may pass on whatever the sender wrote there, so treat it as a hint. All refused requests through a tunnel together also have a limit, so made-up addresses don't get around it; paired phones still get a try past the limits (only their own key gets them in), so with Cloudflare Tunnel a stranger's flood doesn't lock paired phones out, unless that stranger also knows the phone's id (it's sent in the clear at the start of each request, so it's visible on your Wi-Fi without HTTPS, or to the tunnel). It keeps the last 300 entries on this computer only, and **Clear the log** empties it. The computer warns you with a notification after 5 refused requests within 10 minutes, and when a device connects for the first time.
 
 ### Keyboard shortcuts
 

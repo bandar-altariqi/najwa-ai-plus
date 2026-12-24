@@ -17,7 +17,9 @@ const { isAllowedExternal } = require('./renderer/report');
 const I18n = require('./renderer/i18n');
 const tr = (text) => I18n.t(text);
 const { desktopGoogleAuth } = require('./src/google-auth-desktop');
-const { linkKey, publicAddress, computerEntry } = require('./src/remote');
+const { linkKey, lock, unlock, publicAddress, computerEntry, NAJWA_PATH } = require('./src/remote');
+const { pairedPhones, pairingHandlers } = require('./src/paired-phones');
+const { connectionLog } = require('./src/connection-log');
 const { startRemoteServer, localAddresses } = require('./src/remote-server');
 const { createVoice } = require('./src/voice-desktop');
 const { readLink } = require('./src/link-reader');
@@ -240,6 +242,74 @@ let publishedKey = null;  // the sync key this computer last announced itself wi
 let publicWanted = '';    // settings.sharePublicAddress, as last read
 let publicUrl = '';       // ...checked (src/remote.js publicAddress), '' when unset or wrong
 let publicError = null;   // what's wrong with it
+let onlyPublic = false;   // settings.shareOnlyPublic: listen on this computer only (127.0.0.1), for a tunnel
+let remoteHost = null;    // the address the server listens on
+let phones = null;        // the phones paired with this computer (src/paired-phones.js)
+let allowUnpaired = true; // settings.shareAllowUnpaired: phones with only the sync key are let in too
+let connections = null;   // the phones' requests (src/connection-log.js)
+
+// A warning from the connection log: on this computer, as a notification.
+function connectionAlert(a) {
+  send('remote:status', remoteStatus());
+  try {
+    if (!Notification.isSupported()) return;
+    const n = a.kind === 'refused'
+      ? new Notification({ title: tr('Requests to this computer were refused'), body: tr(`${a.count} refused in the last 10 minutes. If that wasn't you, turn off sharing in Settings → Models & providers.`) })
+      : new Notification({ title: tr('A new device connected'), body: tr(`${a.name || 'A phone'} connected to this computer for the first time.`) });
+    n.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      send('menu', 'settings-providers');
+    });
+    n.show();
+  } catch {
+    // no notifications here
+  }
+}
+
+// Asks the computer itself through its public address, as a phone would:
+// { ok } or { ok: false, error }.
+async function checkPublic() {
+  if (!remote || !publicUrl) return { ok: false, error: tr('No public address is set.') };
+  try {
+    const key = await currentLinkKey();
+    const nonce = globalThis.crypto.randomUUID();
+    const res = await net.fetch(`${publicUrl}${NAJWA_PATH}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await lock(key, { op: 'hello', ts: Date.now(), nonce }), signal: AbortSignal.timeout(15000) });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const first = (await res.text()).split('\n').find((l) => l.trim());
+    const evt = first ? await unlock(key, first.trim()) : null;
+    return evt && evt.t === 'done' && evt.re === nonce ? { ok: true } : { ok: false, error: tr('Something else answered at that address.') };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+}
+
+// A phone asks to pair (src/remote.js pair): the window asks the person, with
+// the code the phone shows, for up to PAIR_WAIT_MS. One at a time, so a
+// stream of requests can't bury the real one.
+const PAIR_WAIT_MS = 2 * 60 * 1000;
+const pairAsks = new Map();   // request id -> answer(ok)
+function askPair(name, code) {
+  if (pairAsks.size) throw new Error('Another phone is asking to pair right now. Try again in a minute.');
+  if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(false);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  const id = globalThis.crypto.randomUUID();
+  send('remote:pair', { id, name, code });
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => answer(false), PAIR_WAIT_MS);
+    function answer(ok) {
+      clearTimeout(timer);
+      pairAsks.delete(id);
+      if (!ok) send('remote:pairGone', id);
+      resolve(!!ok);
+    }
+    pairAsks.set(id, answer);
+  });
+}
 
 // Keeping the computer awake for the phone. An idle computer goes to sleep
 // however busy it is answering the phone (only the keyboard and mouse count),
@@ -574,6 +644,8 @@ const remoteSteering = new Map();   // reply job -> { send } (the phone steering
 
 const remoteHandlers = {
   hello: async () => ({ app: 'balimda', name: computerName(), version: app.getVersion() }),
+  // A phone asks for a key of its own (src/paired-phones.js pairingHandlers).
+  ...pairingHandlers({ getPhones: () => phones, ask: askPair, computerName, onChange: () => send('remote:status', remoteStatus()) }),
   models: async () => {
     const settings = await storage.getSettings();
     const out = [];
@@ -648,6 +720,7 @@ async function doUpdateRemote() {
   const settings = await storage.getSettings();
   shareWanted = !!settings.shareWithPhone;
   keepAwake = settings.shareKeepAwake !== false;
+  allowUnpaired = settings.shareAllowUnpaired !== false;
   publicWanted = settings.sharePublicAddress || '';
   try {
     publicUrl = publicAddress(publicWanted);
@@ -656,10 +729,28 @@ async function doUpdateRemote() {
     publicUrl = '';
     publicError = err.message;
   }
+  onlyPublic = !!settings.shareOnlyPublic;
+  const host = onlyPublic ? '127.0.0.1' : '0.0.0.0';
   const wanted = shareWanted && !!sync.linkKey();
   try {
+    if (wanted && remote && remoteHost !== host) {   // the option changed: listen again
+      await remote.close();
+      remote = null;
+    }
     if (wanted && !remote) {
-      remote = await startRemoteServer({ getKey: currentLinkKey, handlers: remoteHandlers });
+      remote = await startRemoteServer({
+        getKey: currentLinkKey,
+        handlers: remoteHandlers,
+        host,
+        deviceKey: (id) => phones.key(id),
+        isPaired: (id) => phones.has(id),
+        allowUnpaired: () => allowUnpaired,
+        onDevice: (id) => { phones.seen(id).catch(() => {}); },
+        onRequest: (e) => {
+          (async () => connections.add({ ...e, name: e.device ? (await phones.name(e.device)) || e.name : e.name }))().catch(() => {});
+        }
+      });
+      remoteHost = host;
     } else if (!wanted && remote) {
       await remote.close();
       remote = null;
@@ -675,7 +766,7 @@ async function doUpdateRemote() {
     const known = (settings.computers || {})[id];
     if (remote) {
       // The tag says which sync key it uses (phones skip other keys' computers).
-      await storage.publishComputer(id, computerEntry({ id, name: computerName(), addrs: localAddresses(), port: remote.port, tag: await sync.computerTag() }, publicUrl));
+      await storage.publishComputer(id, computerEntry({ id, name: computerName(), addrs: onlyPublic ? [] : localAddresses(), port: remote.port, tag: await sync.computerTag() }, publicUrl));
     } else if (known && (known.enabled || known.urls)) {
       await storage.publishComputer(id, computerEntry(known, '', false));
     }
@@ -688,7 +779,8 @@ function remoteStatus() {
     sharing: !!remote,
     syncReady: !!(sync && sync.linkKey()),
     name: computerName(),
-    addrs: remote ? localAddresses() : [],
+    addrs: remote && !onlyPublic ? localAddresses() : [],
+    onlyPublic,
     port: remote ? remote.port : null,
     publicAddress: remote ? publicUrl : '',
     publicError,
@@ -778,12 +870,27 @@ function registerIpc() {
   ipcMain.handle('settings:save', async (_e, s) => {
     const saved = await storage.saveSettings(s);
     const was = !!remote;
-    if (!!saved.shareWithPhone !== was || (saved.sharePublicAddress || '') !== publicWanted) await updateRemote();
+    if (!!saved.shareWithPhone !== was || (saved.sharePublicAddress || '') !== publicWanted || !!saved.shareOnlyPublic !== onlyPublic) await updateRemote();
     keepAwake = saved.shareKeepAwake !== false;
+    allowUnpaired = saved.shareAllowUnpaired !== false;
     updateAwake();
     return saved;
   });
   ipcMain.handle('remote:status', () => remoteStatus());
+  ipcMain.handle('remote:phones', () => phones.list());
+  ipcMain.handle('remote:log', async () => ({ entries: await connections.list(50), ...(await connections.summary()) }));
+  ipcMain.handle('remote:clearLog', () => connections.clear());
+  ipcMain.handle('remote:checkPublic', () => checkPublic());
+  ipcMain.handle('remote:removePhone', async (_e, id) => {
+    const removed = await phones.remove(String(id));
+    send('remote:status', remoteStatus());
+    return removed;
+  });
+  ipcMain.handle('remote:pairAnswer', (_e, id, ok) => {
+    const answer = pairAsks.get(String(id));
+    if (answer) answer(!!ok);
+    return !!answer;
+  });
   ipcMain.handle('state:get', () => storage.getState());
   ipcMain.handle('state:save', (_e, patch) => storage.saveState(patch));
 
@@ -1079,6 +1186,9 @@ app.whenReady().then(async () => {
   // updates in place.
   if (app.isPackaged) desktopUpdater.clearQuarantine();
   storage = await Storage.open(nodeFsBackend(dataDir), { secrets: secrets() });
+  phones = pairedPhones({ storage, secrets: secrets() });
+  phones.load().catch(() => {});
+  connections = connectionLog({ storage, onAlert: connectionAlert });
   // net.fetch uses the system proxy settings, which matters on work networks.
   sync = new Sync({
     storage,
@@ -1172,6 +1282,7 @@ app.on('before-quit', (e) => {
   quitPrepared = true;
   (async () => {
     await flushWindowSaves();
+    if (connections) await connections.flush().catch(() => {});
     if (sync && sync.pending()) await Promise.race([sync.run(), new Promise((r) => setTimeout(r, 8000))]);
   })().catch(() => {}).finally(() => app.quit());
 });

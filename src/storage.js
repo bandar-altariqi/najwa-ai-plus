@@ -42,6 +42,8 @@ const DEFAULT_SETTINGS = {
   // This computer's public HTTPS address for the phone (a tunnel to the sharing
   // port), '' for none. Not synced, so two computers never publish the same one.
   sharePublicAddress: '',
+  shareAllowUnpaired: true,  // let in phones that aren't paired (only the sync key); off once every phone is paired. Not synced.
+  shareOnlyPublic: false,  // listen on 127.0.0.1 only, so the public address (a tunnel here) is the only way in. Not synced.
   // Voice chat (per device, not synced): the language you talk in ('' = the
   // device's language), recognising speech only on the device, reading
   // replies aloud, and how fast they're read.

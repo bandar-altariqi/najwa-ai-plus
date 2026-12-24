@@ -31,6 +31,7 @@ const INDEX_FILE = 'index.enc';
 const SHARED_FILE = 'shared.enc';
 const CHECK_TEXT = 'balimda-sync-check';
 const KDF_ITERATIONS = 310000;
+const NEW_PASSPHRASE_MIN = 12;  // for a new sync (renderer/passphrase.js NEW_MIN)
 const CONFIG_FILE = 'sync.json';
 const STATE_FILE = 'sync-state.json';
 const TREE_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -1003,9 +1004,17 @@ class Sync {
       cfg = { provider, repo, branch: remote.branch, token };
     }
 
-    if (startOver) await remote.erase();
+    if (startOver) {
+      // Start over makes a new sync: refuse a short passphrase before anything is erased.
+      if (String(passphrase).length < NEW_PASSPHRASE_MIN) throw new SyncError(`For a new sync, use a passphrase of at least ${NEW_PASSPHRASE_MIN} characters. 5 or 6 random words are easy to type and hard to guess.`);
+      await remote.erase();
+    }
     let meta = await remote.readMeta();
-    if (!meta) meta = await remote.createMeta(await newMeta(passphrase));
+    if (!meta) {
+      // A new sync: a longer passphrase (renderer/passphrase.js NEW_MIN). Joining one still takes 8.
+      if (String(passphrase).length < NEW_PASSPHRASE_MIN) throw new SyncError(`For a new sync, use a passphrase of at least ${NEW_PASSPHRASE_MIN} characters. 5 or 6 random words are easy to type and hard to guess.`);
+      meta = await remote.createMeta(await newMeta(passphrase));
+    }
     let keyBytes;
     try {
       keyBytes = await keyFromMeta(meta, passphrase);

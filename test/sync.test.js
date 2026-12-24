@@ -858,3 +858,26 @@ test('the computer tags its entry, and announces itself again when the sync key 
   assert.match(main, /const keyChanged = sync\.linkKey\(\) !== publishedKey;/);
   assert.match(main, /if \(keyChanged \|\| /);
 });
+
+test('a new sync needs a 12-character passphrase; joining an existing one still takes 8', async () => {
+  const backend = BACKENDS.github();
+  const a = await device(backend, 'a');
+  await assert.rejects(a.connect('elevenchars'), /at least 12 characters/);
+  await assert.rejects(a.connect('short'), /at least 8 characters/);
+  await a.connect();
+  // The sync exists now: an 8-character passphrase is checked against it, not refused for its length.
+  const b = await device(backend, 'b');
+  await assert.rejects(b.connect('8letters'), (err) => !/at least 12/.test(err.message));
+});
+
+test('starting over with a too-short passphrase erases nothing', async () => {
+  const backend = BACKENDS.github();
+  const a = await device(backend, 'a');
+  await a.connect();
+  const b = await device(backend, 'b');
+  await assert.rejects(b.connect('a wrong one'), /passphrase/i);
+  const before = backend.stored().length;
+  await assert.rejects(b.connect('short1234', { startOver: true }), /at least 12 characters/);
+  assert.strictEqual(backend.stored().length, before);
+  assert.ok(backend.has('balimda-sync.json') || backend.stored().length > 0);
+});

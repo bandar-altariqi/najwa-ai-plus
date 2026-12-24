@@ -182,6 +182,9 @@ test('behind a tunnel, failures count per visitor (CF-Connecting-IP), only when 
   assert.strictEqual(failureBucket(req('::1', '203.0.113.7')), 'tunnel 203.0.113.7');
   assert.strictEqual(failureBucket(req('::ffff:127.0.0.1', '203.0.113.7')), 'tunnel 203.0.113.7');
   assert.strictEqual(failureBucket(req('127.0.0.1')), '127.0.0.1');
+  // Only an IP address counts: anything else is ignored.
+  assert.strictEqual(failureBucket(req('127.0.0.1', '*')), '127.0.0.1');
+  assert.strictEqual(failureBucket(req('127.0.0.1', 'tunnel *')), '127.0.0.1');
   // A device on the network can't pick its bucket.
   assert.strictEqual(failureBucket(req('192.168.1.9', '203.0.113.7')), '192.168.1.9');
   assert.strictEqual(failureBucket(req('::ffff:192.168.1.9', '127.0.0.1')), '::ffff:192.168.1.9');
@@ -194,6 +197,21 @@ test('behind a tunnel, failures count per visitor (CF-Connecting-IP), only when 
     for (let i = 0; i < 3; i++) assert.strictEqual((await fetch(url, { method: 'POST', headers: stranger, body: 'not encrypted' })).status, 403);
     assert.strictEqual((await fetch(url, { method: 'POST', headers: stranger, body: await request(key) })).status, 429);
     assert.strictEqual((await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.2' }, body: await request(key) })).status, 200);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('through a tunnel, a new made-up address for every try still runs into a limit for all of them', async () => {
+  const key = syncKey();
+  const { srv, url } = await server(key, { maxFailures: 2, failWindowMs: 60000 });
+  try {
+    // 2 per address × 10 = 20 refused tries through the tunnel in all, then everyone through it waits.
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': `198.51.100.${i}` }, body: 'not encrypted' });
+      assert.strictEqual(r.status, 403, `try ${i}`);
+    }
+    assert.strictEqual((await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.99' }, body: await request(key) })).status, 429);
   } finally {
     await srv.close();
   }
