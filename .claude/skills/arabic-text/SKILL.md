@@ -28,7 +28,7 @@ the forms below, gets sent back. Follow these rules the first time.
 4. **Same terms everywhere.** تحميل (download), بدون إنترنت (offline),
    الكمبيوتر (computer), إعادة الإنشاء (regenerate), معالج الرسومات (GPU),
    الإعدادات ← النماذج والمزوّدون (Settings → Models & providers),
-   كلمة مرور المزامنة (sync passphrase), إقران (pair).
+   كلمة مرور المزامنة (sync passphrase), ربط (pair; مرتبط، غير مرتبط، إلغاء الربط), never إقران.
 5. **Mixed Arabic and Latin.** Text that mixes Arabic with English names,
    URLs or code can show in the wrong order:
    - Put a space after و before a Latin word: Ollama و LM Studio (not وLM).
