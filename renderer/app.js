@@ -240,7 +240,7 @@ function displayModel(name) {
 
 // Ownership and license, shown on the About page. See LICENSE.
 const AUTHOR = 'Bandar Altariqi';
-const PROJECT_URL = 'https://github.com/bandar9994/najwa-ai';
+const PROJECT_URL = 'https://github.com/bandar-altariqi/najwa-ai-plus';
 const COPYRIGHT = `© 2026 ${AUTHOR}. All rights reserved.`;
 const COMMERCIAL_URL = `${PROJECT_URL}/issues/new?template=commercial-license.yml`;
 
@@ -3958,8 +3958,8 @@ function computerPairing(s) {
       // How the phone reaches it: the public address the computer published (set there), and/or the network.
       const url = Array.isArray(c.urls) && typeof c.urls[0] === 'string' ? c.urls[0] : '';
       const lan = Array.isArray(c.addrs) && c.addrs.length > 0;
-      const via = h('div', { class: 'help', text: url ? (lan ? `Through ${url}, or on your Wi-Fi` : `Through ${url}`) : 'On your Wi-Fi, or anywhere with Tailscale' });
-      const note = h('div', { class: 'help', 'aria-live': 'polite', text: on ? 'Paired: this phone has its own key for it.' : 'Not paired: connects with your sync passphrase, which this computer allows until it\'s set to paired phones only.' });
+      const via = h('p', { class: 'device-meta', text: url ? (lan ? `Through ${url}, or on your Wi-Fi` : `Through ${url}`) : 'On your Wi-Fi, or anywhere with Tailscale' });
+      const note = h('p', { 'aria-live': 'polite', text: on ? 'This phone has its own key for it.' : 'Connects with your sync passphrase for now.' });
       const btn = h('button', { class: `btn ${on ? '' : 'primary'}`, text: on ? 'Unpair' : 'Pair this phone' });
       btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -3979,9 +3979,11 @@ function computerPairing(s) {
         }
         draw();
       });
-      return h('div', { class: 'field-row paired-phone' },
-        h('div', { class: 'paired-phone-text' }, h('strong', { dir: 'auto', text: c.name }), via, note),
-        btn);
+      return h('article', { class: 'device-row' },
+        h('header', {}, h('h5', { dir: 'auto', text: c.name }), h('span', { class: `badge ${on ? 'ok' : 'warn'}`, text: on ? 'Paired' : 'Not paired' })),
+        via,
+        note,
+        h('footer', {}, btn));
     }));
   };
   draw();
@@ -4013,7 +4015,12 @@ function pairPromptGone(id) {
 
 // Desktop: let the phone chat with this computer's models (src/remote.js).
 function shareWithPhoneCard(s, check, onCleanup) {
-  const status = h('div', { class: 'help', style: 'margin-bottom:8px' });
+  const status = h('div', { class: 'status-main' });
+  const badge = h('span', { class: 'badge' });
+  const setBadge = (kind, text) => {
+    badge.className = `badge ${kind}`;
+    badge.textContent = text;
+  };
   const publicNote = h('div', { class: 'help', role: 'alert', style: 'color:var(--danger)' });
   // Where sharing stands, at a glance: the public address answering, the
   // last phone, refused requests, and a button that stops it all.
@@ -4045,18 +4052,17 @@ function shareWithPhoneCard(s, check, onCleanup) {
       h('span', { class: 'connection-when', text: when(e.at) }),
       h('span', { text: `${e.name || (e.device ? 'A paired phone' : 'Unknown device')} · ${whereFrom(e.from)} · ${e.op ? DID[e.op] || e.op : '—'}` }),
       e.count > 1 ? h('span', { dir: 'ltr', text: `×${e.count}` }) : null,
-      h('span', { class: 'connection-result', text: e.ok ? 'Let in' : `Refused: ${WHY[e.why] || e.why || ''}` })))
+      h('span', { class: `badge connection-result ${e.ok ? 'ok' : 'bad'}`, text: e.ok ? 'Let in' : `Refused: ${WHY[e.why] || e.why || ''}` })))
       : [h('div', { class: 'help', text: 'Nothing yet.' })]));
   };
   // The phones paired with this computer (src/paired-phones.js).
   const phoneList = h('div', { class: 'paired-phones' });
   const drawPhones = async () => {
     const list = await api.remote.phones().catch(() => []);
-    phoneList.replaceChildren(...(list.length ? list.map((p) => h('div', { class: 'field-row paired-phone' },
-      h('div', { class: 'paired-phone-text' },
-        h('strong', { dir: 'auto', text: p.name }),
-        h('div', { class: 'help', text: p.lastSeen ? `Last connected ${new Date(p.lastSeen).toLocaleString(I18n.locale(), { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not connected yet' })),
-      h('button', {
+    phoneList.replaceChildren(...(list.length ? list.map((p) => h('article', { class: 'device-row' },
+      h('header', {}, h('h5', { dir: 'auto', text: p.name }), h('span', { class: 'badge ok', text: 'Paired' })),
+      h('p', { text: p.lastSeen ? `Last connected ${new Date(p.lastSeen).toLocaleString(I18n.locale(), { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not connected yet' }),
+      h('footer', {}, h('button', {
         class: 'btn danger',
         text: 'Remove',
         onclick: async () => {
@@ -4064,7 +4070,7 @@ function shareWithPhoneCard(s, check, onCleanup) {
           await api.remote.removePhone(p.id);
           drawPhones();
         }
-      }))) : [h('div', { class: 'help', text: 'No phones paired yet. On your phone, open Settings → Models & providers and tap Pair this phone.' })]));
+      })))) : [h('div', { class: 'help', text: 'No phones paired yet. On your phone, open Settings → Models & providers and tap Pair this phone.' })]));
   };
   const draw = (st) => {
     if (!st) return;
@@ -4081,6 +4087,8 @@ function shareWithPhoneCard(s, check, onCleanup) {
     publicNote.textContent = st.publicError ? `${st.publicError} It isn't shared until it's fixed.`
       : st.sharing && st.onlyPublic && !st.publicAddress ? 'Add a public address: with "Only through my public address" on, your phone can\'t reach this computer without one.'
         : st.sharing && st.publicAddress && st.port !== 47811 ? `Port 47811 was busy, so sharing uses port ${st.port}: point the tunnel to http://localhost:${st.port}, or close what uses 47811 and turn sharing off and on.` : '';
+    panel.hidden = !s.shareWithPhone;
+    setBadge(st.error ? 'bad' : st.sharing ? 'ok' : s.shareWithPhone ? 'warn' : '', st.error ? 'Error' : st.sharing ? 'Sharing' : s.shareWithPhone ? 'Starting…' : 'Off');
     if (st.error) status.textContent = st.error;
     else if (!s.shareWithPhone) status.textContent = '';
     else if (!st.syncReady) status.textContent = 'Set up sync (Settings → Sync) on this computer and your phone first. Sharing starts as soon as sync is on.';
@@ -4106,31 +4114,30 @@ function shareWithPhoneCard(s, check, onCleanup) {
     s.sharePublicAddress = pub.value.trim();
     saveSettings();
   });
+  // Where sharing stands, in one box (hidden while it's off).
+  const panel = h('div', { class: 'status-panel', hidden: !s.shareWithPhone }, status, reach, lastLine, alertLine, h('div', { class: 'field-row' }, stopBtn));
+  const section = (title, ...children) => h('section', { class: 'card-section' }, h('h5', { class: 'section-title', text: title }), ...children);
   return h('div', { class: 'provider-card' },
-    h('h4', { text: 'Use from your phone' }),
+    h('h4', {}, h('span', { text: 'Use from your phone' }), badge),
     box,
-    status,
-    reach,
-    lastLine,
-    alertLine,
-    h('div', { class: 'field-row' }, stopBtn),
-    h('div', { class: 'field' },
-      h('label', { text: 'Public address (optional)' }),
-      pub,
-      publicNote,
-      h('div', { class: 'help', text: 'To use this computer from anywhere, not just on your Wi-Fi: set up a tunnel or reverse proxy (like Cloudflare Tunnel) that forwards an HTTPS address to port 47811 here, and enter that address. Your phone finds it through sync. The connection stays encrypted with your sync passphrase.' })),
-    check('Only through my public address', s, 'shareOnlyPublic'),
-    h('div', { class: 'help', text: 'Devices on your network can\'t reach this computer\'s port at all: the tunnel, running on this computer, is the only way in. Your phone uses the public address even on the same Wi-Fi. The tunnel must point to localhost (http://localhost:47811).' }),
+    h('div', { class: 'help', text: 'Your phone sends chats here and this computer answers with its models (Ollama, LM Studio, and your API keys, which never leave this computer). The connection is encrypted with your sync passphrase, so only your own devices can use it. Najwa AI needs to stay open.' }),
+    panel,
     awake,
     h('div', { class: 'help', text: 'Otherwise the computer can go to sleep while you use it from your phone (sleep settings only count the keyboard and mouse), and the phone can\'t reach it. The screen can still turn off. It always stays awake while it\'s answering the phone.' }),
-    h('div', { class: 'field' },
-      h('label', { text: 'Paired phones' }),
+    section('From anywhere',
+      h('div', { class: 'field' },
+        h('label', { text: 'Public address (optional)' }),
+        pub,
+        publicNote,
+        h('div', { class: 'help', text: 'To use this computer from anywhere, not just on your Wi-Fi: set up a tunnel or reverse proxy (like Cloudflare Tunnel) that forwards an HTTPS address to port 47811 here, and enter that address. Your phone finds it through sync. The connection stays encrypted with your sync passphrase.' })),
+      check('Only through my public address', s, 'shareOnlyPublic'),
+      h('div', { class: 'help', text: 'Devices on your network can\'t reach this computer\'s port at all: the tunnel, running on this computer, is the only way in. Your phone uses the public address even on the same Wi-Fi. The tunnel must point to localhost (http://localhost:47811).' })),
+    section('Paired phones',
       phoneList,
-      h('div', { class: 'help', text: 'A paired phone has its own key, so you can remove one without changing your sync passphrase or the other phones.' })),
-    check('Let in phones that aren\'t paired (sync passphrase only)', s, 'shareAllowUnpaired'),
-    h('div', { class: 'help', text: 'Turn this off once all your phones are paired: then your sync passphrase alone isn\'t enough to use this computer, and a removed phone can\'t come back without pairing again here.' }),
-    h('div', { class: 'help', text: 'Your phone sends chats here and this computer answers with its models (Ollama, LM Studio, and your API keys, which never leave this computer). The connection is encrypted with your sync passphrase, so only your own devices can use it. Najwa AI needs to stay open.' }),
-    h('details', { class: 'connections' },
+      h('div', { class: 'help', text: 'A paired phone has its own key, so you can remove one without changing your sync passphrase or the other phones.' }),
+      check('Let in phones that aren\'t paired (sync passphrase only)', s, 'shareAllowUnpaired'),
+      h('div', { class: 'help', text: 'Turn this off once all your phones are paired: then your sync passphrase alone isn\'t enough to use this computer, and a removed phone can\'t come back without pairing again here.' })),
+    h('details', { class: 'connections card-section' },
       h('summary', { text: 'Connections' }),
       h('div', { class: 'help', text: 'The phones\' requests to this computer: when, which device, from where, and whether they were let in. Never what was in them. Kept on this computer only.' }),
       logList,
