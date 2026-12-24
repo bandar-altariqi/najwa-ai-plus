@@ -3955,7 +3955,11 @@ function computerPairing(s) {
     const list = Object.entries(s.computers || {}).filter(([, c]) => c && c.enabled);
     box.replaceChildren(...list.map(([cid, c]) => {
       const on = paired.has(cid);
-      const note = h('div', { class: 'help', 'aria-live': 'polite', text: on ? 'Paired: this phone has its own key for it.' : 'Not paired: uses your sync passphrase.' });
+      // How the phone reaches it: the public address the computer published (set there), and/or the network.
+      const url = Array.isArray(c.urls) && typeof c.urls[0] === 'string' ? c.urls[0] : '';
+      const lan = Array.isArray(c.addrs) && c.addrs.length > 0;
+      const via = h('div', { class: 'help', text: url ? (lan ? `Through ${url}, or on your Wi-Fi` : `Through ${url}`) : 'On your Wi-Fi, or anywhere with Tailscale' });
+      const note = h('div', { class: 'help', 'aria-live': 'polite', text: on ? 'Paired: this phone has its own key for it.' : 'Not paired: connects with your sync passphrase, which this computer allows until it\'s set to paired phones only.' });
       const btn = h('button', { class: `btn ${on ? '' : 'primary'}`, text: on ? 'Unpair' : 'Pair this phone' });
       btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -3976,7 +3980,7 @@ function computerPairing(s) {
         draw();
       });
       return h('div', { class: 'field-row paired-phone' },
-        h('div', { class: 'paired-phone-text' }, h('strong', { dir: 'auto', text: c.name }), note),
+        h('div', { class: 'paired-phone-text' }, h('strong', { dir: 'auto', text: c.name }), via, note),
         btn);
     }));
   };
@@ -4460,7 +4464,7 @@ function openSettings(tab = 'general') {
         ? 'Chat with your Hermes Agent. Easiest: set up Hermes in Najwa AI on your computer and pick "hermes-agent" under "On your computer" here, so Hermes stays private on the computer. To connect this phone directly instead, in ~/.hermes/.env set API_SERVER_ENABLED=true, API_SERVER_KEY and API_SERVER_HOST=0.0.0.0, run "hermes gateway", then enter http://<computer IP>:8642/v1 and the key here.'
         : 'Chat with your Hermes Agent (Nous Research). In ~/.hermes/.env set API_SERVER_ENABLED=true and API_SERVER_KEY=<a long secret>, run "hermes gateway", then enter the key here. Hermes runs its tools on its own machine; Najwa AI shows each step and asks you before anything risky. Your phone can use it too through "Let my phone use this computer\'s models".';
       Object.assign(help, {
-        computer: 'Chat with the models on your computer (Ollama, LM Studio, and Claude or OpenAI with the computer\'s API keys) while the computer does the work. In Najwa AI Plus on the computer, turn on "Let my phone use this computer\'s models" in Settings → Models & providers. Both need sync set up with the same passphrase; that\'s how they find each other and keep the connection private. Works on the same Wi-Fi, or anywhere when both are on Tailscale.',
+        computer: 'Chat with the models on your computer (Ollama, LM Studio, and Claude or OpenAI with the computer\'s API keys) while the computer does the work. In Najwa AI Plus on the computer, turn on "Let my phone use this computer\'s models" in Settings → Models & providers. Both need sync set up with the same passphrase; that\'s how they find each other and keep the connection private. Works on the same Wi-Fi, anywhere when both are on Tailscale, or anywhere through a public address set on the computer (Use from your phone → Public address): the phone finds it through sync, so there\'s nothing to type here.',
         anthropic: 'Claude models. Create an API key at console.anthropic.com.',
         openai: 'OpenAI models. Create an API key at platform.openai.com.',
         deepseek: 'DeepSeek models. Create an API key at platform.deepseek.com.'
