@@ -8,8 +8,8 @@
 // A key must be the English exactly as the app shows it (test/i18n.test.js
 // checks that each one is still in the app).
 //
-// Style: plain, short Arabic that reads as written by a person, not translated
-// word for word. No attached pronouns (ـها، ـه، ـك، لها، به، يمكنك، لديك…): name
+// Style: plain, short Modern Standard Arabic (فصحى بسيطة, no dialect: يعمل not
+// شغّال, أصبح not صار) that reads as written by a person, not translated word for word. No attached pronouns (ـها، ـه، ـك، لها، به، يمكنك، لديك…): name
 // the thing again ("احفظ كلمة المرور", not "احفظها"; "على كل الأجهزة", not
 // "على كل أجهزتك"). No filler like "تم" or "يتم" where a verb works.
 //
@@ -133,8 +133,8 @@
 
     // ---- models ----------------------------------------------------------------
     '{} isn\'t on this phone any more. Download it again in Settings → Models & providers, or pick another model at the top.': '{} لم يعد موجودًا على هذا الهاتف. حمّل النموذج من جديد من الإعدادات ← النماذج والمزوّدون، أو اختر نموذجًا آخر من الأعلى.',
-    '{} isn\'t available right now. Check that the computer is on with Najwa AI Plus open and on the same Wi-Fi, or pick another model at the top.': '{} غير متاح الآن. تأكد أن الكمبيوتر شغّال، ونجوى AI Plus مفتوح، والجهازين على نفس شبكة Wi-Fi، أو اختر نموذجًا آخر من الأعلى.',
-    '{} isn\'t available right now. Check that {} is running, or pick another model at the top.': '{} غير متاح الآن. تأكد أن {} شغّال، أو اختر نموذجًا آخر من الأعلى.',
+    '{} isn\'t available right now. Check that the computer is on with Najwa AI Plus open and on the same Wi-Fi, or pick another model at the top.': '{} غير متاح الآن. تأكد أن الكمبيوتر يعمل، وأن نجوى AI Plus مفتوح، وأن الجهازين على نفس شبكة Wi-Fi، أو اختر نموذجًا آخر من الأعلى.',
+    '{} isn\'t available right now. Check that {} is running, or pick another model at the top.': '{} غير متاح الآن. تأكد أن {} يعمل، أو اختر نموذجًا آخر من الأعلى.',
     'Continuing with {}, where the last reply was written.': 'نكمل على {}، حيث كُتب آخر رد.',
     '{} isn\'t available right now, so this chat is using {}.': '{} غير متاح الآن، فالمحادثة تستخدم {}.',
     'The last reply used {}, which isn\'t on this device. Continuing here with {}.': 'آخر رد كان من {}، وهو غير موجود على هذا الجهاز، فسنكمل هنا على {}.',
@@ -159,7 +159,7 @@
     '{} is bigger than 25 MB. Open it on the computer instead.': 'حجم {} أكبر من 25 ميجابايت. افتح الملف على الكمبيوتر.',
     'Najwa AI only opens documents, spreadsheets, slides, PDFs, text files and pictures, up to 25 MB, in your home folder (not in hidden folders).': 'نجوى AI يفتح فقط المستندات والجداول والعروض وملفات PDF والنصوص والصور، حتى 25 ميجابايت، من مجلد المستخدم (وليس من المجلدات المخفية).',
     'Najwa AI on {} is too old to send files. Update it there first.': 'نسخة نجوى AI على {} قديمة ولا ترسل الملفات. حدّث التطبيق هناك أولًا.',
-    'Couldn\'t reach {} to get {}. Check that it\'s on with Najwa AI open. If the file was made on another computer, open Najwa AI there, set up sync with this phone\'s passphrase, and turn on "Let my phone use this computer\'s models" in Settings → Models & providers.': 'تعذّر الوصول إلى {} لجلب {}. تأكد أن الكمبيوتر شغّال ونجوى AI مفتوح. وإذا كان الملف على كمبيوتر آخر: افتح نجوى AI هناك، وفعّل المزامنة بنفس كلمة المرور المستخدمة على هذا الهاتف، ثم فعّل "السماح للهاتف باستخدام نماذج هذا الكمبيوتر" من الإعدادات ← النماذج والمزوّدون.',
+    'Couldn\'t reach {} to get {}. Check that it\'s on with Najwa AI open. If the file was made on another computer, open Najwa AI there, set up sync with this phone\'s passphrase, and turn on "Let my phone use this computer\'s models" in Settings → Models & providers.': 'تعذّر الوصول إلى {} لجلب {}. تأكد أن الكمبيوتر يعمل وأن نجوى AI مفتوح. وإذا كان الملف على كمبيوتر آخر: افتح نجوى AI هناك، وفعّل المزامنة بنفس كلمة المرور المستخدمة على هذا الهاتف، ثم فعّل "السماح للهاتف باستخدام نماذج هذا الكمبيوتر" من الإعدادات ← النماذج والمزوّدون.',
     '{} isn\'t on {}. It\'s on the computer where it was made: open Najwa AI there, set up sync with this phone\'s passphrase, and turn on "Let my phone use this computer\'s models" in Settings → Models & providers.': 'الملف {} غير موجود على {}، بل على كمبيوتر آخر. افتح نجوى AI على ذلك الكمبيوتر، وفعّل المزامنة بنفس كلمة المرور المستخدمة على هذا الهاتف، ثم فعّل "السماح للهاتف باستخدام نماذج هذا الكمبيوتر" من الإعدادات ← النماذج والمزوّدون.',
     '✎ Enter a model name…': '✎ اكتب اسم النموذج…',
     'e.g. llama3.2, qwen3:8b, claude-opus-5-5': 'مثل: llama3.2 أو qwen3:8b أو claude-opus-5-5',
@@ -186,7 +186,7 @@
     'Local with a GUI: start LM Studio\'s local server (port 1234).': 'محلي بواجهة رسومية: شغّل الخادم المحلي في LM Studio (المنفذ 1234).',
     'Cloud: add an Anthropic (Claude) or OpenAI API key in Settings → Providers.': 'عبر الإنترنت: أضف مفتاح API من Anthropic (Claude) أو OpenAI في الإعدادات ← المزوّدون.',
     'Open settings': 'فتح الإعدادات',
-    'Who would you like to talk to?': 'مع من تحب تتكلم؟',
+    'Who would you like to talk to?': 'مع من تريد أن تتحدث؟',
     'Pick an assistant, choose a model at the top, and start typing. Every chat is saved and remembered.': 'اختر مساعدًا ونموذجًا من الأعلى، وابدأ الكتابة. كل المحادثات تُحفظ ولا تُنسى.',
 
     // ---- messages ----------------------------------------------------------------
@@ -211,7 +211,7 @@
     'Save & resend': 'حفظ وإعادة الإرسال',
     'A reply is still being written in this chat. Stop it first, or wait for it to finish.': 'لا يزال هناك رد يُكتب في هذه المحادثة. أوقف الرد أولًا أو انتظر حتى ينتهي.',
     'The reply was cut off at the length limit. Ask it to continue, or raise "Max tokens" in Settings.': 'توقف الرد عند الحد الأقصى للطول. اطلب من النموذج أن يكمل، أو ارفع "الحد الأقصى للرموز" من الإعدادات.',
-    'The model ran out of room: this chat is now longer than the model\'s context (its memory for the conversation) can hold. Start a new chat, or give the model a bigger context on its server.': 'نفدت مساحة النموذج: المحادثة صارت أطول من سياق النموذج (ذاكرة النموذج للمحادثة). ابدأ محادثة جديدة، أو اضبط سياقًا أكبر على خادم النموذج.',
+    'The model ran out of room: this chat is now longer than the model\'s context (its memory for the conversation) can hold. Start a new chat, or give the model a bigger context on its server.': 'نفدت مساحة النموذج: المحادثة أصبحت أطول من سياق النموذج (ذاكرة النموذج للمحادثة). ابدأ محادثة جديدة، أو اضبط سياقًا أكبر على خادم النموذج.',
     'Stopped here to answer your next message.': 'توقف الرد هنا للرد على الرسالة الجديدة.',
     'This reply was cut off several times. Tap Regenerate to ask again.': 'انقطع هذا الرد أكثر من مرة. اضغط "إعادة الإنشاء" لإعادة السؤال.',
     'This reply was cut off when the app was closed or in the background. It is finished when you come back.': 'انقطع هذا الرد لأن التطبيق أُغلق أو كان في الخلفية، وسيكتمل عند العودة إلى التطبيق.',
@@ -378,7 +378,7 @@
 
     // ---- sharing with the phone ------------------------------------------------------------
     'Set up sync (Settings → Sync) on this computer and your phone first. Sharing starts as soon as sync is on.': 'فعّل المزامنة أولًا (الإعدادات ← المزامنة) على هذا الكمبيوتر وعلى الهاتف. تبدأ المشاركة بمجرد تفعيل المزامنة.',
-    'Sharing as "{}" on {} (port {}). Your phone finds it through sync: on the phone, pick a model under "On your computer". If your system asks, allow Najwa AI to accept incoming network connections.': 'المشاركة شغّالة باسم "{}" على {} (المنفذ {}). الهاتف يجد الكمبيوتر عن طريق المزامنة: من الهاتف اختر نموذجًا تحت "على جهاز الكمبيوتر". وإذا طلب النظام الإذن، اسمح لنجوى AI باستقبال اتصالات الشبكة.',
+    'Sharing as "{}" on {} (port {}). Your phone finds it through sync: on the phone, pick a model under "On your computer". If your system asks, allow Najwa AI to accept incoming network connections.': 'المشاركة تعمل باسم "{}" على {} (المنفذ {}). الهاتف يجد الكمبيوتر عن طريق المزامنة: من الهاتف اختر نموذجًا تحت "على جهاز الكمبيوتر". وإذا طلب النظام الإذن، اسمح لنجوى AI باستقبال اتصالات الشبكة.',
     'Let my phone use this computer\'s models': 'السماح للهاتف باستخدام نماذج هذا الكمبيوتر',
     'Keep this computer awake while sharing': 'إبقاء الكمبيوتر يعمل أثناء المشاركة (بدون سكون)',
     'Use from your phone': 'الاستخدام من الهاتف',
@@ -636,11 +636,11 @@
     '{} is finishing this reply. It will show here when it\'s done.': '{} يكمل هذا الرد، وسيظهر الرد هنا عند الانتهاء.',
     '{} no longer has this reply (Najwa AI Plus was restarted there, or the connection was lost for too long). The reply so far is kept: tap Regenerate to try again.': 'هذا الرد لم يعد موجودًا على {} (أُعيد تشغيل نجوى AI Plus هناك، أو انقطع الاتصال لفترة طويلة). ما كُتب من الرد محفوظ، واضغط "إعادة الإنشاء" للمحاولة مرة أخرى.',
     '{} can\'t see pictures. Pick a model that can (in Ollama, a vision model such as gemma3 or qwen2.5vl).': '{} لا يفهم الصور. اختر نموذجًا يدعم الصور (في Ollama: نموذج رؤية مثل gemma3 أو qwen2.5vl).',
-    '{} isn\'t available right now. Check that the computer is on with Najwa AI Plus open.': '{} غير متاح حاليًا. تأكد أن الكمبيوتر شغّال ونجوى AI Plus مفتوح.',
+    '{} isn\'t available right now. Check that the computer is on with Najwa AI Plus open.': '{} غير متاح حاليًا. تأكد أن الكمبيوتر يعمل وأن نجوى AI Plus مفتوح.',
     'A reply is already being written in this chat (on {}). Wait for it to finish, or stop it there first.': 'يوجد رد يُكتب في هذه المحادثة (على {}). انتظر حتى ينتهي الرد، أو أوقف الرد من هناك أولًا.',
     'Couldn\'t reach {}. {}': 'تعذّر الوصول إلى {}. {}',
-    'Check that it\'s on with Najwa AI Plus open, and that your phone is on the same Wi-Fi (or both are on Tailscale).': 'تأكد أن الكمبيوتر شغّال ونجوى AI Plus مفتوح، وأن الهاتف على نفس شبكة Wi-Fi (أو أن الجهازين على Tailscale).',
-    'Check that it\'s on with Najwa AI Plus open, and that the tunnel to its public address is running.': 'تأكد أن الكمبيوتر شغّال ونجوى AI Plus مفتوح، وأن النفق إلى العنوان العام يعمل.',
+    'Check that it\'s on with Najwa AI Plus open, and that your phone is on the same Wi-Fi (or both are on Tailscale).': 'تأكد أن الكمبيوتر يعمل وأن نجوى AI Plus مفتوح، وأن الهاتف على نفس شبكة Wi-Fi (أو أن الجهازين على Tailscale).',
+    'Check that it\'s on with Najwa AI Plus open, and that the tunnel to its public address is running.': 'تأكد أن الكمبيوتر يعمل وأن نجوى AI Plus مفتوح، وأن النفق إلى العنوان العام يعمل.',
     'Public address (optional)': 'العنوان العام (اختياري)',
     'Only through my public address': 'عبر العنوان العام فقط',
     // ---- Najwa AI Plus: pairing phones, the connection log ----
@@ -648,7 +648,7 @@
     '"{}" asks to pair with this computer. Allow it only if your phone shows this code:': '"{}" يطلب الربط بهذا الكمبيوتر. وافق فقط إذا ظهر نفس الرمز على الهاتف:',
     'Don\'t allow': 'لا تسمح',
     'Pair': 'ربط',
-    'That request had already expired. Pair again from the phone.': 'انتهت مهلة الطلب. ابدأ الربط من الهاتف مرة ثانية.',
+    'That request had already expired. Pair again from the phone.': 'انتهت مهلة الطلب. ابدأ الربط من الهاتف مرة أخرى.',
     'Paired phones': 'الهواتف المرتبطة',
     'Last connected {}': 'آخر اتصال {}',
     'Not connected yet': 'لم يتصل بعد',
@@ -656,18 +656,18 @@
     'No phones paired yet. On your phone, open Settings → Models & providers and tap Pair this phone.': 'لا توجد هواتف مرتبطة. من الهاتف افتح الإعدادات ← النماذج والمزوّدون واضغط "ربط هذا الهاتف".',
     'A paired phone has its own key, so you can remove one without changing your sync passphrase or the other phones.': 'لكل هاتف مرتبط مفتاح خاص، وإزالة أي هاتف لا تغيّر كلمة مرور المزامنة ولا تؤثر على بقية الهواتف.',
     'Let in phones that aren\'t paired (sync passphrase only)': 'السماح للهواتف غير المرتبطة (بكلمة مرور المزامنة فقط)',
-    'Turn this off once all your phones are paired: then your sync passphrase alone isn\'t enough to use this computer, and a removed phone can\'t come back without pairing again here.': 'أوقف هذا الخيار بعد ربط كل الهواتف: وبعد الإيقاف لا تكفي كلمة مرور المزامنة لاستخدام هذا الكمبيوتر، والهاتف المحذوف لا يرجع إلا بربط جديد من هنا.',
+    'Turn this off once all your phones are paired: then your sync passphrase alone isn\'t enough to use this computer, and a removed phone can\'t come back without pairing again here.': 'أوقف هذا الخيار بعد ربط كل الهواتف: وبعد الإيقاف لا تكفي كلمة مرور المزامنة لاستخدام هذا الكمبيوتر، والهاتف المحذوف لا يعود إلا بربط جديد من هنا.',
     'Through {}, or on your Wi-Fi': 'عبر ‎{}‎، أو عبر شبكة Wi-Fi',
     'Through {}': 'عبر ‎{}‎',
     'On your Wi-Fi, or anywhere with Tailscale': 'عبر شبكة Wi-Fi، أو من أي مكان عبر Tailscale',
     'Pair this phone': 'ربط هذا الهاتف',
     'Paired': 'مرتبط',
     'Allow only paired phones': 'السماح للهواتف المرتبطة فقط',
-    'Phones are paired, but any device with your sync passphrase can still use this computer without pairing. Allow only paired phones so pairing keeps the others out.': 'الهواتف مرتبطة، لكن أي جهاز يعرف كلمة مرور المزامنة ما زال يستخدم هذا الكمبيوتر بدون ربط. اسمح للهواتف المرتبطة فقط حتى يصير الربط هو طريق الدخول الوحيد.',
+    'Phones are paired, but any device with your sync passphrase can still use this computer without pairing. Allow only paired phones so pairing keeps the others out.': 'الهواتف مرتبطة، لكن أي جهاز يعرف كلمة مرور المزامنة ما زال قادرًا على استخدام هذا الكمبيوتر بدون ربط. اختر "السماح للهواتف المرتبطة فقط" لمنع الأجهزة غير المرتبطة.',
     'This phone has its own key for it.': 'لهذا الهاتف مفتاح خاص مع هذا الكمبيوتر.',
     'Connects with your sync passphrase for now.': 'الاتصال حاليًا بكلمة مرور المزامنة.',
     'Not paired': 'غير مرتبط',
-    'Sharing': 'المشاركة شغّالة',
+    'Sharing': 'المشاركة تعمل',
     'Off': 'متوقفة',
     'From anywhere': 'من أي مكان',
     'Error': 'خطأ',

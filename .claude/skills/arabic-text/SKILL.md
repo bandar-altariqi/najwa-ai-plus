@@ -21,10 +21,12 @@ the forms below, gets sent back. Follow these rules the first time.
    - Avoid ـي (my) too: السماح لهاتفي → السماح للهاتف; محادثاتي → المحادثات.
    - Also avoid نفسه / نفسها / وحده where a plain word works (فقط، مباشرة، هذا الجهاز).
 2. **الهاتف, never الجوال.** Plural هواتف (never هاتفات).
-3. **Plain, short, natural.** Write it the way a Saudi person would write the
-   app's text, not word for word from the English. Short sentences. A verb
-   instead of تم / يتم + noun (حُذف, not تم الحذف). No stiff phrases such as
-   قيد الكتابة، بالفعل، عملية، إجراء where a simple word works.
+3. **Plain Modern Standard Arabic (فصحى بسيطة), short and natural.** Not word
+   for word from the English, and not dialect: no colloquial words in app text
+   (يصير، صار، شغّال، مرة ثانية، يرجع، تحب، تتكلم، عشان، يبي). Use يعمل، أصبح،
+   مرة أخرى، يعود، تريد، تتحدث. Short sentences. A verb instead of تم / يتم + noun
+   (حُذف, not تم الحذف). No stiff phrases such as قيد الكتابة، بالفعل، عملية،
+   إجراء where a simple word works.
 4. **Same terms everywhere.** تحميل (download), بدون إنترنت (offline),
    الكمبيوتر (computer), إعادة الإنشاء (regenerate), معالج الرسومات (GPU),
    الإعدادات ← النماذج والمزوّدون (Settings → Models & providers),
