@@ -247,9 +247,9 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
 
   // The key for a request to computer `id`: this phone's own key when it's
   // paired with that computer, else the one from the sync key.
-  async function keyFor(id) {
-    if (!pairings || !id) return { k: await key(), prefix: '' };
-    const p = await pairings.get(id);
+  async function keyFor(id, given = null) {
+    if (!given && (!pairings || !id)) return { k: await key(), prefix: '' };
+    const p = given || await pairings.get(id);
     if (!p) return { k: await key(), prefix: '' };
     if (!deviceKeys.has(p.key)) deviceKeys.set(p.key, await deviceKey(p.key));
     return { k: deviceKeys.get(p.key), prefix: `${DEVICE_PREFIX}${p.deviceId}.` };
@@ -266,8 +266,9 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
   // One request; calls onEvent for each event and returns the final result.
   // A lost connection throws a RemoteError with `lost` set.
   // `computer`: the id of the computer it goes to, for its pairing (none: the sync key's).
-  async function call(url, op, payload, { onEvent, signal, timeoutMs, computer = null } = {}) {
-    const { k, prefix } = await keyFor(computer);
+  // `pairing`: a pairing to use instead of the one kept (see pair).
+  async function call(url, op, payload, { onEvent, signal, timeoutMs, computer = null, pairing = null } = {}) {
+    const { k, prefix } = await keyFor(computer, pairing);
     const nonce = newNonce();
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -684,6 +685,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
     if (!computer || !computer.enabled || !computerUrls(computer).length) {
       throw new RemoteError('That computer isn\'t sharing with this phone right now.');
     }
+    const old = await pairings.get(computerId);
     const keys = await pairingKeys();
     const pub = await publicKey(keys);
     const url = await locate(computer, { fresh: true, sync: true });
@@ -695,12 +697,10 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
     const key = await sharedKey(keys.privateKey, start.pub);
     onCode(await pairingCode(pub, start.pub));
     await call(url, 'pair', { ticket: start.ticket, pub }, { timeoutMs: 150000 });
-    // Paired before: the old pairing is removed there now the new one works
-    // (with the old key, still the one kept here), so the computer doesn't keep it.
-    if (await pairings.get(computerId)) {
-      await call(url, 'unpair', {}, { timeoutMs: 10000, computer: computerId }).catch(() => {});
-    }
     await pairings.set(computerId, { deviceId: start.deviceId, key });
+    // Paired before: now the new pairing works and is kept, the old one is
+    // removed there (signed with the old key), so the computer doesn't keep it.
+    if (old) await call(url, 'unpair', {}, { timeoutMs: 10000, pairing: old }).catch(() => {});
     return true;
   }
 

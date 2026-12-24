@@ -30,17 +30,23 @@
     // number, not 13 random characters. A word is 3 to 10 letters in one
     // case pattern (tiger, Tiger, TIGER, or Arabic); camelCase is split. Random
     // characters (QmZvTr) aren't words, so a random password stays strong.
-    // shortcut: a longer run of letters counts as characters, since without a
-    // dictionary "correcthorsebattery" can't be told from random letters; it scores high.
+    // A longer run of letters is several words run together when it reads like
+    // language (Arabic, or about a third vowels, as words have): about one
+    // word per 7 letters (5 in Arabic). Random letters have few vowels and
+    // count as characters.
+    // shortcut: a vowel count, not a dictionary; a random run with many vowels scores low (the safe side).
     let plain = p;
     for (const c of COMMON) plain = plain.replace(new RegExp(c, 'gi'), '#');
     const runs = plain.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').match(/\p{L}+|[^\p{L}]+/gu) || [];
     const isWord = (w) => w.length >= 3 && w.length <= 10 && /^(\p{Ll}+|\p{Lu}\p{Ll}+|\p{Lu}+|\p{Lo}+)$/u.test(w);
-    const words = runs.filter(isWord);
+    const longWords = (w) => (w.length <= 10 || !/^\p{L}+$/u.test(w) ? 0
+      : /^\p{Lo}+$/u.test(w) ? Math.ceil(w.length / 5)
+        : (w.match(/[aeiouy]/gi) || []).length >= w.length * 0.3 ? Math.ceil(w.length / 7) : 0);
+    const words = runs.filter((w) => isWord(w) || longWords(w));
     const wordChars = words.join('').length;
     if (!words.length || wordChars < plain.replace(/\s/g, '').length / 2) return Math.max(0, Math.round(whole));
-    const rest = runs.filter((w) => !isWord(w)).join('').replace(/[\s\-_.,+/|:;]+/g, '');
-    const byWords = words.reduce((sum, w) => sum + Math.min(12.9, charBits(w)), 0) + (rest ? charBits(rest) : 0);
+    const rest = runs.filter((w) => !isWord(w) && !longWords(w)).join('').replace(/[\s\-_.,+/|:;]+/g, '');
+    const byWords = words.reduce((sum, w) => sum + Math.min(12.9 * (longWords(w) || 1), charBits(w)), 0) + (rest ? charBits(rest) : 0);
     return Math.max(0, Math.round(Math.min(whole, byWords)));
   }
 
