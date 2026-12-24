@@ -15,6 +15,8 @@ const FILE = 'paired-phones.json';
 const SEEN_WRITE_MS = 60 * 1000;   // "last connection" is written at most this often
 const PAIR_TTL_MS = 3 * 60 * 1000; // a pairing started must be finished within this
 const MAX_PENDING = 4;             // pairings started and not finished, at most
+const MAX_STARTS = 6;              // pairings started (finished or not) per START_WINDOW_MS, from all phones:
+const START_WINDOW_MS = 10 * 60 * 1000;   // each one is a try at matching the six digits
 
 /**
  * @param storage  src/storage.js Storage (readFile / writeFile)
@@ -25,9 +27,10 @@ function pairedPhones({ storage, secrets = { encrypt: (s) => s, decrypt: (s) => 
   const keys = new Map();       // id -> CryptoKey
   let seenWritten = 0;
 
+  let loading = null;   // one read, however many ask at once
   async function load() {
-    if (!phones) phones = (await storage.readFile(FILE, null) || {}).phones || {};
-    return phones;
+    if (!loading) loading = storage.readFile(FILE, null).then((saved) => { phones = (saved || {}).phones || {}; return phones; });
+    return loading;
   }
   const save = () => storage.writeFile(FILE, { phones });
 
@@ -105,6 +108,7 @@ function pairedPhones({ storage, secrets = { encrypt: (s) => s, decrypt: (s) => 
 // `getPhones` returns the pairedPhones list; `onChange` runs after it changes.
 function pairingHandlers({ getPhones, ask, computerName = () => 'this computer', onChange = () => {}, now = () => Date.now() }) {
   const pending = new Map();   // ticket -> { keys, pub, commit, deviceId, name, at }
+  const starts = [];           // when pairings were started, for MAX_STARTS
   const prune = () => {
     for (const [t, p] of pending) if (now() - p.at > PAIR_TTL_MS) pending.delete(t);
   };
@@ -113,7 +117,9 @@ function pairingHandlers({ getPhones, ask, computerName = () => 'this computer',
       if (msg.pairedDevice) throw new Error('This phone is already paired.');
       if (typeof msg.commit !== 'string' || msg.commit.length !== 44) throw new Error('Not a pairing request.');
       prune();
-      if (pending.size >= MAX_PENDING) throw new Error('Too many phones are asking to pair. Try again in a few minutes.');
+      while (starts.length && now() - starts[0] > START_WINDOW_MS) starts.shift();
+      if (pending.size >= MAX_PENDING || starts.length >= MAX_STARTS) throw new Error('Too many phones are asking to pair. Try again in a few minutes.');
+      starts.push(now());
       const keys = await pairingKeys();
       const pub = await publicKey(keys);
       const ticket = globalThis.crypto.randomUUID();

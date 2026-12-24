@@ -286,3 +286,56 @@ test('two computers listed at the same address each get the right key', async ()
     await pc.server.close();
   }
 });
+
+test('only a few pairings can be started in 10 minutes, finished or not (each is a try at the six digits)', async () => {
+  let t = 0;
+  const handlers = pairingHandlers({ getPhones: () => ({ add: async () => {} }), ask: async () => true, now: () => t });
+  const { pairingKeys, publicKey, pairingCommit } = require('../src/remote');
+  const pub = await publicKey(await pairingKeys());
+  const commit = await pairingCommit(pub);
+  for (let i = 0; i < 6; i++) {
+    const s = await handlers.pairStart({ commit, name: 'A' });
+    await handlers.pair({ ticket: s.ticket, pub });
+  }
+  await assert.rejects(handlers.pairStart({ commit, name: 'A' }), /Too many/);
+  t += 11 * 60 * 1000;
+  assert.ok(await handlers.pairStart({ commit, name: 'A' }));
+});
+
+test('pairing again replaces this phone\'s old pairing on the computer, and the list loads once', async () => {
+  const key = syncKey();
+  const pc = await computer(key);
+  try {
+    const p = phone(key, pc.entry);
+    await p.client.pair('desk', 'Pixel');
+    await p.client.pair('desk', 'Pixel');
+    assert.strictEqual((await pc.phones.list()).length, 1);
+    assert.deepStrictEqual(await p.client.listModels(), ['qwen3:8b (Desk)']);
+  } finally {
+    await pc.server.close();
+  }
+  const phones = pairedPhones({ storage: await tmpStorage() });
+  const [a, b] = await Promise.all([phones.load(), phones.load()]);
+  assert.strictEqual(a, b);
+});
+
+test('past the limits, a made-up claim to be a paired phone gets only its own few tries', async () => {
+  const key = syncKey();
+  const pc = await computer(key);
+  const url = `http://127.0.0.1:${pc.server.port}${PATH}`;
+  try {
+    const p = phone(key, pc.entry);
+    await p.client.pair('desk', 'Pixel');
+    const { deviceId } = p.kept.get('desk');
+    for (let i = 0; i < 100; i++) await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': `198.51.100.${i}` }, body: 'not encrypted' });
+    // Junk that claims the paired phone's id: read and refused (403) until that id's own limit, then 429.
+    const statuses = [];
+    for (let i = 0; i < 101; i++) {
+      statuses.push((await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': `192.0.2.${i}` }, body: `d1.${deviceId}.${'A'.repeat(200)}` })).status);
+    }
+    assert.ok(statuses.slice(0, 100).every((x) => x === 403), statuses.join());
+    assert.strictEqual(statuses[100], 429);
+  } finally {
+    await pc.server.close();
+  }
+});

@@ -684,6 +684,8 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
     if (!computer || !computer.enabled || !computerUrls(computer).length) {
       throw new RemoteError('That computer isn\'t sharing with this phone right now.');
     }
+    // Paired already: the old key goes first, so the computer doesn't keep it.
+    if (await pairings.get(computerId)) await unpair(computerId);
     const keys = await pairingKeys();
     const pub = await publicKey(keys);
     const url = await locate(computer, { fresh: true, sync: true });

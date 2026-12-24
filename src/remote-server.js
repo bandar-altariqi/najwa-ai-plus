@@ -102,7 +102,7 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
 
   // Counts requests from an address that were refused as not coming from a
   // paired phone (bad key, replay, old clock). Past the limit, the address is
-  // told to wait before anything of its request is read.
+  // told to wait after the first bytes of its request (see pairedTry).
   // Through a tunnel, the address is the one the tunnel says (failureBucket).
   // A tunnel other than Cloudflare's may pass on whatever the sender wrote
   // there, so all of them together also have a limit (TUNNEL_SHARE times one
@@ -118,20 +118,18 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
     }
     return f.count >= limit;
   };
-  const blocked = (ip) => over(ip, maxFailures);
-  const tunnelBlocked = (ip, body) => {
-    if (!ip.startsWith('tunnel ') || !over(TUNNEL_ALL, maxFailures * TUNNEL_SHARE)) return false;
-    try {
-      const { deviceId } = splitRequest(body.trim());
-      return !(deviceId && isPaired(deviceId));
-    } catch {
-      return true;
-    }
+  const limited = (ip) => over(ip, maxFailures) || (ip.startsWith('tunnel ') && over(TUNNEL_ALL, maxFailures * TUNNEL_SHARE));
+  // Past a limit, a request is still read if it starts with a paired phone's
+  // id, so strangers can't lock paired phones out: only that phone's key gets
+  // it anywhere, and refusals under that id have their own limit.
+  const pairedTry = (start) => {
+    const m = /^\s*d1\.([A-Za-z0-9-]{8,64})\./.exec(start);
+    return !!m && isPaired(m[1]) && !over(`device ${m[1]}`, maxFailures * TUNNEL_SHARE);
   };
-  const failed = (ip) => {
+  const failed = (ip, deviceId = null) => {
     const now = Date.now();
     for (const [a, f] of failures) if (now - f.since > failWindowMs) failures.delete(a);
-    for (const b of ip.startsWith('tunnel ') ? [ip, TUNNEL_ALL] : [ip]) {
+    for (const b of [ip, ...(ip.startsWith('tunnel ') ? [TUNNEL_ALL] : []), ...(deviceId ? [`device ${deviceId}`] : [])]) {
       const f = failures.get(b);
       if (f) f.count++;
       else failures.set(b, { count: 1, since: now });
@@ -153,7 +151,9 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
 
   // Reads the request body as text. Returns null (and answers) when it is too
   // big, too slow, or the address has been refused too often.
-  const readBody = async (req, res) => {
+  // `gate(start)`: for a request past a limit, decides from its first bytes
+  // whether to read the rest (false: 429, nothing more is read).
+  const readBody = async (req, res, gate = null) => {
     const length = Number(req.headers['content-length']);
     if (Number.isFinite(length) && length > maxBody) {
       res.writeHead(413, { Connection: 'close' }).end();
@@ -174,6 +174,10 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
     req.socket.on('timeout', idle);
     let size = 0;
     const chunks = [];
+    const tooMany = () => {
+      res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
+      return null;
+    };
     try {
       for await (const chunk of req) {
         size += chunk.length;
@@ -182,7 +186,12 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
           return null;
         }
         chunks.push(chunk);
+        if (gate && size >= 128) {
+          if (!gate(Buffer.concat(chunks).toString('utf8', 0, 128))) return tooMany();
+          gate = null;
+        }
       }
+      if (gate && !gate(Buffer.concat(chunks).toString('utf8', 0, 128))) return tooMany();
     } finally {
       if (big) bigReads--;
       req.socket.removeListener('timeout', idle);
@@ -224,18 +233,9 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
         // the log must never stop a request
       }
     };
-    if (blocked(ip)) {
-      note({ ok: false, why: 'too many' });
-      res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
-      return;
-    }
-    const body = await readBody(req, res);
+    const gate = limited(ip) ? (start) => pairedTry(start) || (note({ ok: false, why: 'too many' }), false) : null;
+    const body = await readBody(req, res, gate);
     if (body === null) return;
-    if (tunnelBlocked(ip, body)) {
-      note({ ok: false, why: 'too many' });
-      res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
-      return;
-    }
 
     const linkKey = await getKey();
     if (!linkKey) {
@@ -253,7 +253,7 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
       msg = await unlock(key, text);
     } catch {
       note({ ok: false, why: deviceId ? 'not paired' : 'wrong key', device: deviceId });
-      failed(ip);
+      failed(ip, deviceId);
       res.writeHead(403).end();
       return;
     }
