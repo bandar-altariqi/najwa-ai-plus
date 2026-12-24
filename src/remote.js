@@ -110,6 +110,37 @@ async function unlock(key, text) {
   return JSON.parse(fromUtf8.decode(plain));
 }
 
+// ---- pairing: a key for each phone ------------------------------------------
+// A paired phone has its own random key, which the computer can remove
+// without touching the others or sync. Its requests are `d1.<device id>.`
+// and then the request encrypted with that key; requests with the key
+// derived from the sync key (unpaired phones, older apps) have no prefix.
+const DEVICE_PREFIX = 'd1.';
+const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+// A phone's key (base64, 32 bytes) as an AES-GCM key. Throws for anything else.
+async function deviceKey(b64) {
+  const raw = fromBase64(String(b64 || ''));
+  if (raw.length !== 32) throw new RemoteError('Not a device key.');
+  return subtle().importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+// The six digits both screens show while pairing, from the phone's key: if
+// they match, the computer got this phone's key and not someone else's.
+async function pairingCode(b64) {
+  const d = new Uint8Array(await subtle().digest('SHA-256', fromBase64(b64)));
+  return String(((d[0] << 16) | (d[1] << 8) | d[2]) % 1000000).padStart(6, '0');
+}
+
+// A request's device id (null without one) and its encrypted part.
+function splitRequest(body) {
+  if (!body.startsWith(DEVICE_PREFIX)) return { deviceId: null, text: body };
+  const end = body.indexOf('.', DEVICE_PREFIX.length);
+  const deviceId = end < 0 ? '' : body.slice(DEVICE_PREFIX.length, end);
+  if (!DEVICE_ID.test(deviceId)) throw new RemoteError('Not a request.');
+  return { deviceId, text: body.slice(end + 1) };
+}
+
 const newNonce = () => toBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
 
 // Waits `ms`, or until `signal` aborts (then throws AbortError).
@@ -164,19 +195,33 @@ function modelName(computer, entry, model) {
  * @param getKey        async () => sync key (base64) or null when sync isn't set up
  * @param getComputers  async () => settings.computers
  * @param fetch         fetch implementation
+ * @param pairings      { get(computerId), set(computerId, { deviceId, key } | null) }:
+ *                      this phone's keys for the computers it's paired with (kept on the phone, not synced)
  */
-function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probeMs = 3000, quietMs = 60000, resumeMs = 5 * 60 * 1000 }) {
+function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairings = null, probeMs = 3000, quietMs = 60000, resumeMs = 5 * 60 * 1000 }) {
   const found = new Map();   // computer id -> { url, at }
   const models = new Map();  // shown model name -> { computer, provider, model }
   let keyCache = null;       // { syncKey, key }
   const oldPath = new Set(); // public addresses of computers from before NAJWA_PATH
   const pathFor = (url) => (url.startsWith('https://') && !oldPath.has(url) ? NAJWA_PATH : PATH);
+  const owner = new Map();      // address -> computer id (see locate), for that computer's pairing
+  const deviceKeys = new Map(); // a pairing's key (base64) -> CryptoKey
 
   async function key() {
     const syncKey = await getKey();
     if (!syncKey) throw new RemoteError('Set up sync on this phone first. It\'s how Najwa AI Plus finds your computer and keeps the connection private.');
     if (!keyCache || keyCache.syncKey !== syncKey) keyCache = { syncKey, key: await linkKey(syncKey) };
     return keyCache.key;
+  }
+
+  // The key for a request to `url`: this phone's own key when it's paired
+  // with that computer (unless `sync`), else the one from the sync key.
+  async function keyFor(url, sync) {
+    const id = !sync && pairings ? owner.get(url) : null;
+    const p = id ? await pairings.get(id) : null;
+    if (!p) return { k: await key(), prefix: '' };
+    if (!deviceKeys.has(p.key)) deviceKeys.set(p.key, await deviceKey(p.key));
+    return { k: deviceKeys.get(p.key), prefix: `${DEVICE_PREFIX}${p.deviceId}.` };
   }
 
   async function computers() {
@@ -189,8 +234,8 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
 
   // One request; calls onEvent for each event and returns the final result.
   // A lost connection throws a RemoteError with `lost` set.
-  async function call(url, op, payload, { onEvent, signal, timeoutMs } = {}) {
-    const k = await key();
+  async function call(url, op, payload, { onEvent, signal, timeoutMs, sync = false } = {}) {
+    const { k, prefix } = await keyFor(url, sync);
     const nonce = newNonce();
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -222,7 +267,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
         method: 'POST',
         // text/plain keeps this a "simple" request (no CORS preflight).
         headers: { 'Content-Type': 'text/plain' },
-        body: await lock(k, { op, ts: Date.now(), nonce, ...payload }),
+        body: prefix + await lock(k, { op, ts: Date.now(), nonce, ...payload }),
         signal: controller.signal
       });
       if (res.status === 403) throw new RemoteError('forbidden');
@@ -259,17 +304,18 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   }
 
   // Finds an address of the computer that answers, trying them all at once.
-  async function locate(computer, { fresh = false } = {}) {
+  async function locate(computer, { fresh = false, sync = false } = {}) {
     await key();
     const known = found.get(computer.id);
     if (!fresh && known && Date.now() - known.at < 5 * 60 * 1000) return known.url;
     const urls = computerUrls(computer);
+    for (const u of urls) owner.set(u, computer.id);
     let forbidden = false;
     // An older computer doesn't know NAJWA_PATH (404): it's asked at PATH from then on.
-    const hello = (url) => call(url, 'hello', {}, { timeoutMs: probeMs }).catch((err) => {
+    const hello = (url) => call(url, 'hello', {}, { timeoutMs: probeMs, sync }).catch((err) => {
       if (err.message !== 'error 404' || pathFor(url) !== NAJWA_PATH) throw err;
       oldPath.add(url);
-      return call(url, 'hello', {}, { timeoutMs: probeMs });
+      return call(url, 'hello', {}, { timeoutMs: probeMs, sync });
     });
     const attempts = urls.map((url) => hello(url).then(() => url, (err) => {
       if (err.message === 'forbidden') forbidden = true;
@@ -281,6 +327,9 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
       return url;
     } catch {
       found.delete(computer.id);
+      if (forbidden && !sync && pairings && await pairings.get(computer.id)) {
+        throw new RemoteError(`${computer.name} doesn't accept this phone's pairing any more. Pair it again in Settings → Models & providers.`);
+      }
       if (forbidden) throw new RemoteError(`${computer.name} didn't accept this phone. Make sure both use the same sync account and passphrase.`);
       throw new RemoteError(`Couldn't reach ${computer.name}. ${reachHint(computer)}`);
     }
@@ -592,7 +641,36 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
     return told.reduce((a, b) => a + b, 0);
   }
 
-  return { listModels, streamChat, approve, answerOn, agentOn, locate, call, watch, pushed, file };
+  // Pairs this phone with a computer: a new key of its own, sent with the
+  // sync key's encryption; the computer asks there and shows the code that
+  // onCode(code) gets, for the person to compare. Resolves once it's allowed.
+  async function pair(computerId, name, onCode = () => {}) {
+    if (!pairings) throw new RemoteError('Pairing isn\'t available here.');
+    const computer = ((await getComputers()) || {})[computerId];
+    if (!computer || !computer.enabled || !computerUrls(computer).length) {
+      throw new RemoteError('That computer isn\'t sharing with this phone right now.');
+    }
+    const value = { deviceId: globalThis.crypto.randomUUID(), key: toBase64(globalThis.crypto.getRandomValues(new Uint8Array(32))) };
+    onCode(await pairingCode(value.key));
+    const url = await locate(computer, { fresh: true, sync: true });
+    await call(url, 'pair', { deviceId: value.deviceId, key: value.key, name: String(name || 'Phone').slice(0, 60) }, { sync: true, timeoutMs: 150000 });
+    await pairings.set(computerId, value);
+    return true;
+  }
+
+  // Forgets this phone's key for a computer, and tells the computer when it can.
+  async function unpair(computerId) {
+    if (!pairings || !(await pairings.get(computerId))) return;
+    const computer = ((await getComputers()) || {})[computerId];
+    try {
+      if (computer && computer.enabled) await call(await locate(computer), 'unpair', {}, { timeoutMs: 10000 });
+    } catch {
+      // Off or unreachable: it can be removed there too.
+    }
+    await pairings.set(computerId, null);
+  }
+
+  return { listModels, streamChat, approve, answerOn, agentOn, locate, call, watch, pushed, file, pair, unpair };
 }
 
-module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };
+module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, DEVICE_ID, deviceKey, pairingCode, splitRequest, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };

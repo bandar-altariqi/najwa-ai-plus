@@ -3816,11 +3816,23 @@ function syncView(onCleanup, field) {
   let choice = (S.sync && S.sync.providers && S.sync.providers.gdrive) ? 'gdrive' : 'github';
 
   const passField = () => {
-    const pass = h('input', { class: 'input', type: 'password', placeholder: 'At least 8 characters', autocomplete: 'new-password' });
-    return {
-      pass,
-      node: field('Sync passphrase', pass, 'Encrypts your chats. Use the same one on every device. It cannot be recovered, so keep it somewhere safe.')
-    };
+    const pass = h('input', { class: 'input', type: 'password', placeholder: 'Long is best, like 5 or 6 random words', autocomplete: 'new-password' });
+    // How hard it is to guess (renderer/passphrase.js): the synced copy can be tried offline.
+    const meter = h('div', { class: 'help', 'aria-live': 'polite' });
+    pass.addEventListener('input', () => {
+      if (!pass.value) {
+        meter.textContent = '';
+        return;
+      }
+      const { level } = Passphrase.strength(pass.value);
+      meter.style.color = level === 'weak' ? 'var(--danger)' : '';
+      meter.textContent = level === 'weak' ? 'Weak: easy to guess. Use 5 or 6 random words, and keep them in a password manager.'
+        : level === 'fair' ? 'Fair. Longer is safer: 5 or 6 random words, kept in a password manager.'
+          : 'Strong.';
+    });
+    const node = field('Sync passphrase', pass, 'Encrypts your chats, and protects your phone\'s access to your computer. Use the same one on every device. It cannot be recovered, so keep it in a password manager. A new sync needs at least 12 characters.');
+    node.insertBefore(meter, pass.nextSibling);
+    return { pass, node };
   };
 
   const connectButton = (label, busyText, getOptions) => {
@@ -3934,13 +3946,134 @@ function syncView(onCleanup, field) {
 // ---------------------------------------------------------------------------
 // settings
 
+// Najwa AI Plus, on the phone: pair it with each computer that shares its
+// models (src/remote.js pair), or unpair it.
+function computerPairing(s) {
+  const box = h('div', { class: 'paired-phones' });
+  const draw = async () => {
+    const paired = new Set(await api.pairing.status().catch(() => []));
+    const list = Object.entries(s.computers || {}).filter(([, c]) => c && c.enabled);
+    box.replaceChildren(...list.map(([cid, c]) => {
+      const on = paired.has(cid);
+      const note = h('div', { class: 'help', 'aria-live': 'polite', text: on ? 'Paired: this phone has its own key for it.' : 'Not paired: uses your sync passphrase.' });
+      const btn = h('button', { class: `btn ${on ? '' : 'primary'}`, text: on ? 'Unpair' : 'Pair this phone' });
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          if (on) {
+            await api.pairing.unpair(cid);
+          } else {
+            await api.pairing.pair(cid, (S.info && S.info.deviceName) || 'Phone', (code) => {
+              note.textContent = `On ${c.name}, check that Najwa AI Plus shows ${code}, then click Pair there.`;
+            });
+            toast(`Paired with ${c.name}`);
+          }
+        } catch (err) {
+          note.textContent = errorText(err);
+          btn.disabled = false;
+          return;
+        }
+        draw();
+      });
+      return h('div', { class: 'field-row paired-phone' },
+        h('div', { class: 'paired-phone-text' }, h('strong', { dir: 'auto', text: c.name }), note),
+        btn);
+    }));
+  };
+  draw();
+  return box;
+}
+
+// Najwa AI Plus: a phone asks to pair with this computer (main.js askPair).
+// It's let in only if the person allows it here, after checking the code.
+const pairPrompts = new Map();   // request id -> close
+function pairPrompt({ id, name, code }) {
+  let ok = false;
+  const close = openModal({
+    title: 'Pair a phone?',
+    body: h('div', {},
+      h('p', { text: `"${name}" asks to pair with this computer. Allow it only if your phone shows this code:` }),
+      h('p', { class: 'pair-code', dir: 'ltr', translate: 'no', text: code })),
+    buttons: [{ label: 'Don\'t allow' }, { label: 'Pair', primary: true, onClick: () => { ok = true; } }],
+    onClose: () => {
+      pairPrompts.delete(id);
+      api.remote.answerPair(id, ok).then((taken) => { if (ok && !taken) toast('That request had already expired. Pair again from the phone.'); });
+    }
+  });
+  pairPrompts.set(id, close);
+}
+function pairPromptGone(id) {
+  const close = pairPrompts.get(id);
+  if (close) close();
+}
+
 // Desktop: let the phone chat with this computer's models (src/remote.js).
 function shareWithPhoneCard(s, check, onCleanup) {
   const status = h('div', { class: 'help', style: 'margin-bottom:8px' });
   const publicNote = h('div', { class: 'help', role: 'alert', style: 'color:var(--danger)' });
+  // Where sharing stands, at a glance: the public address answering, the
+  // last phone, refused requests, and a button that stops it all.
+  const reach = h('div', { class: 'help' });
+  const lastLine = h('div', { class: 'help' });
+  const alertLine = h('div', { class: 'help', role: 'alert', style: 'color:var(--danger)' });
+  const stopBtn = h('button', { class: 'btn danger', text: 'Stop sharing now', hidden: true });
+  const logList = h('div', { class: 'connection-log' });
+  const when = (t) => new Date(t).toLocaleString(I18n.locale(), { dateStyle: 'medium', timeStyle: 'short' });
+  const whereFrom = (from) => (from.startsWith('tunnel ') ? `through the tunnel from ${from.slice(7)}` : /^(127\.|::1$|::ffff:127\.)/.test(from) ? 'on this computer' : `from ${from}`);
+  const DID = { hello: 'looked for it', models: 'listed the models', chat: 'chat', watch: 'stayed connected', pushed: 'synced', pair: 'asked to pair', unpair: 'unpaired', approve: 'answered a question', steer: 'sent a message mid-reply', file: 'opened a file', cancel: 'stopped a reply' };
+  const WHY = { 'too many': 'too many tries', 'wrong key': 'wrong key', 'not paired': 'not paired', 'replay or clock': 'repeated or out-of-date request' };
+  let checked = false;
+  const checkReach = async () => {
+    reach.textContent = 'Checking the public address…';
+    const r = await api.remote.checkPublic().catch((err) => ({ ok: false, error: errorText(err) }));
+    reach.replaceChildren(
+      document.createTextNode(r.ok ? 'The public address answers.' : `The public address doesn't answer: ${r.error}`),
+      ' ',
+      h('button', { class: 'btn', text: 'Check again', onclick: checkReach }));
+    reach.style.color = r.ok ? '' : 'var(--danger)';
+  };
+  const drawLog = async () => {
+    const log = await api.remote.log().catch(() => null);
+    if (!log) return;
+    lastLine.textContent = log.last ? `Last phone connection: ${log.last.name || 'a phone'}, ${whereFrom(log.last.from)}, ${when(log.last.at)}` : 'No phone has connected yet.';
+    alertLine.textContent = log.refused >= 5 ? `${log.refused} requests were refused in the last 10 minutes. If that wasn't you, stop sharing.` : '';
+    logList.replaceChildren(...(log.entries.length ? log.entries.map((e) => h('div', { class: `connection${e.ok ? '' : ' refused'}` },
+      h('span', { class: 'connection-when', text: when(e.at) }),
+      h('span', { text: `${e.name || (e.device ? 'A paired phone' : 'Unknown device')} · ${whereFrom(e.from)} · ${e.op ? DID[e.op] || e.op : '—'}` }),
+      e.count > 1 ? h('span', { dir: 'ltr', text: `×${e.count}` }) : null,
+      h('span', { class: 'connection-result', text: e.ok ? 'Let in' : `Refused: ${WHY[e.why] || e.why || ''}` })))
+      : [h('div', { class: 'help', text: 'Nothing yet.' })]));
+  };
+  // The phones paired with this computer (src/paired-phones.js).
+  const phoneList = h('div', { class: 'paired-phones' });
+  const drawPhones = async () => {
+    const list = await api.remote.phones().catch(() => []);
+    phoneList.replaceChildren(...(list.length ? list.map((p) => h('div', { class: 'field-row paired-phone' },
+      h('div', { class: 'paired-phone-text' },
+        h('strong', { dir: 'auto', text: p.name }),
+        h('div', { class: 'help', text: p.lastSeen ? `Last connected ${new Date(p.lastSeen).toLocaleString(I18n.locale(), { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not connected yet' })),
+      h('button', {
+        class: 'btn danger',
+        text: 'Remove',
+        onclick: async () => {
+          if (!(await confirmBox(`Remove "${p.name}"? It can't use this computer again until it's paired again.`, 'Remove'))) return;
+          await api.remote.removePhone(p.id);
+          drawPhones();
+        }
+      }))) : [h('div', { class: 'help', text: 'No phones paired yet. On your phone, open Settings → Models & providers and tap Pair this phone.' })]));
+  };
   const draw = (st) => {
     if (!st) return;
-    publicNote.textContent = st.publicError ? `${st.publicError} It isn't shared until it's fixed.` : '';
+    drawPhones();
+    drawLog();
+    stopBtn.hidden = !st.sharing;
+    if (!st.sharing || !st.publicAddress) reach.replaceChildren();
+    else if (!checked) {
+      checked = true;
+      checkReach();
+    }
+    publicNote.textContent = st.publicError ? `${st.publicError} It isn't shared until it's fixed.`
+      : st.sharing && st.onlyPublic && !st.publicAddress ? 'Add a public address: with "Only through my public address" on, your phone can\'t reach this computer without one.' : '';
     if (st.error) status.textContent = st.error;
     else if (!s.shareWithPhone) status.textContent = '';
     else if (!st.syncReady) status.textContent = 'Set up sync (Settings → Sync) on this computer and your phone first. Sharing starts as soon as sync is on.';
@@ -3951,6 +4084,11 @@ function shareWithPhoneCard(s, check, onCleanup) {
   api.remote.status().then(draw);
   onCleanup(api.remote.onStatus(draw));
   const box = check('Let my phone use this computer\'s models', s, 'shareWithPhone');
+  stopBtn.addEventListener('click', () => {
+    const input = box.querySelector('input');
+    input.checked = false;
+    input.dispatchEvent(new Event('change'));
+  });
   box.querySelector('input').addEventListener('change', () => {
     status.textContent = s.shareWithPhone ? 'Starting…' : '';
   });
@@ -3965,14 +4103,38 @@ function shareWithPhoneCard(s, check, onCleanup) {
     h('h4', { text: 'Use from your phone' }),
     box,
     status,
+    reach,
+    lastLine,
+    alertLine,
+    h('div', { class: 'field-row' }, stopBtn),
     h('div', { class: 'field' },
       h('label', { text: 'Public address (optional)' }),
       pub,
       publicNote,
       h('div', { class: 'help', text: 'To use this computer from anywhere, not just on your Wi-Fi: set up a tunnel or reverse proxy (like Cloudflare Tunnel) that forwards an HTTPS address to port 47811 here, and enter that address. Your phone finds it through sync. The connection stays encrypted with your sync passphrase.' })),
+    check('Only through my public address', s, 'shareOnlyPublic'),
+    h('div', { class: 'help', text: 'Devices on your network can\'t reach this computer\'s port at all: the tunnel, running on this computer, is the only way in. Your phone uses the public address even on the same Wi-Fi. The tunnel must point to localhost (http://localhost:47811).' }),
     awake,
     h('div', { class: 'help', text: 'Otherwise the computer can go to sleep while you use it from your phone (sleep settings only count the keyboard and mouse), and the phone can\'t reach it. The screen can still turn off. It always stays awake while it\'s answering the phone.' }),
-    h('div', { class: 'help', text: 'Your phone sends chats here and this computer answers with its models (Ollama, LM Studio, and your API keys, which never leave this computer). The connection is encrypted with your sync passphrase, so only your own devices can use it. Najwa AI needs to stay open.' }));
+    h('div', { class: 'field' },
+      h('label', { text: 'Paired phones' }),
+      phoneList,
+      h('div', { class: 'help', text: 'A paired phone has its own key, so you can remove one without changing your sync passphrase or the other phones.' })),
+    check('Let in phones that aren\'t paired (sync passphrase only)', s, 'shareAllowUnpaired'),
+    h('div', { class: 'help', text: 'Turn this off once all your phones are paired: then your sync passphrase alone isn\'t enough to use this computer, and a removed phone can\'t come back without pairing again here.' }),
+    h('div', { class: 'help', text: 'Your phone sends chats here and this computer answers with its models (Ollama, LM Studio, and your API keys, which never leave this computer). The connection is encrypted with your sync passphrase, so only your own devices can use it. Najwa AI needs to stay open.' }),
+    h('details', { class: 'connections' },
+      h('summary', { text: 'Connections' }),
+      h('div', { class: 'help', text: 'The phones\' requests to this computer: when, which device, from where, and whether they were let in. Never what was in them. Kept on this computer only.' }),
+      logList,
+      h('div', { class: 'field-row' }, h('button', {
+        class: 'btn',
+        text: 'Clear the log',
+        onclick: async () => {
+          await api.remote.clearLog();
+          drawLog();
+        }
+      }))));
 }
 
 // Settings → Voice on the computer: Whisper's model, downloaded once.
@@ -4344,6 +4506,7 @@ function openSettings(tab = 'general') {
           h('h4', {}, providerLabel(id), status),
           check('Enabled', p, 'enabled'),
           shared ? h('div', { class: 'help', text: shared.length ? `Sharing: ${shared.join(', ')}` : 'No computer is sharing its models yet.' }) : null,
+          shared && shared.length && api.pairing ? computerPairing(s) : null,
           'baseUrl' in p ? field('Server URL', bind(h('input', { class: 'input', value: p.baseUrl }), p, 'baseUrl')) : null,
           id === 'ollama' || id === 'openaiCompatible' ? h('label', { class: 'check' },
             bind(h('input', { type: 'checkbox', checked: p.think !== false }), p, 'think'),
@@ -5163,12 +5326,14 @@ function bindEvents() {
   });
 
   if (api.onOpenChat) api.onOpenChat((id) => { if (typeof id === 'string') openChat(id); });
+  if (api.remote && api.remote.onPair) api.remote.onPair(pairPrompt, pairPromptGone);
   // Najwa AI Plus: Allow or Deny tapped on the agent's notification.
   if (api.onAgentAnswer) api.onAgentAnswer((e) => answerFromNotification(e).catch(() => {}));
   api.onMenu((action) => {
     if (action === 'new-chat') newChat();
     if (action === 'search') { if (el.app.classList.contains('sidebar-collapsed')) toggleSidebar(); el.search.focus(); el.search.select(); }
     if (action === 'settings') openSettings();
+    if (action === 'settings-providers') openSettings('providers');
     if (action === 'export') exportAll();
     if (action === 'import') importAll();
     if (action === 'toggle-sidebar') toggleSidebar();

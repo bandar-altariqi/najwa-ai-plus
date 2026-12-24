@@ -563,3 +563,24 @@ test('a phone uses /najwa/v1 through a public address, /balimda/v1 on the networ
   const phone = client(key, {}, { probeMs: 500, fetch: async (url) => (url.endsWith(NAJWA_PATH) ? new Response(null, { status: 404 }) : Promise.reject(new TypeError('offline'))) });
   await assert.rejects(phone.locate({ ...pc.addr, addrs: [], urls: ['https://najwa.example.com'] }), /Couldn't reach Desk/);
 });
+
+test('"Only through my public address": the server listens on 127.0.0.1 only, and no network address is published', async () => {
+  const key = syncKey();
+  const server = await startRemoteServer({ port: 0, host: '127.0.0.1', getKey: async () => linkKey(key), handlers: { hello: async () => ({ app: 'balimda' }) } });
+  try {
+    const body = async () => lock(await linkKey(key), { op: 'hello', ts: Date.now(), nonce: `o${Math.random()}` });
+    assert.strictEqual((await fetch(`http://127.0.0.1:${server.port}${PATH}`, { method: 'POST', body: await body() })).status, 200);
+    // From the network (this computer's own network address stands in for another device): nothing listens.
+    for (const a of localAddresses().filter((x) => !x.includes(':'))) {
+      await assert.rejects(fetch(`http://${a}:${server.port}${PATH}`, { method: 'POST', body: await body() }), a);
+    }
+  } finally {
+    await server.close();
+  }
+  // main.js: the option picks the address it listens on, publishes no network addresses, and listens again when it changes.
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /const host = onlyPublic \? '127\.0\.0\.1' : '0\.0\.0\.0';/);
+  assert.match(main, /addrs: onlyPublic \? \[\] : localAddresses\(\)/);
+  assert.match(main, /remoteHost !== host/);
+  assert.match(main, /!!saved\.shareOnlyPublic !== onlyPublic/);
+});

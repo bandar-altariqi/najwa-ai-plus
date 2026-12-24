@@ -307,6 +307,23 @@ contextBridge.exposeInMainWorld('balimda', {
   // Sharing this computer's models with the phone.
   remote: {
     status: invoke('remote:status'),
+    phones: invoke('remote:phones'),
+    log: invoke('remote:log'),
+    clearLog: invoke('remote:clearLog'),
+    checkPublic: invoke('remote:checkPublic'),
+    removePhone: invoke('remote:removePhone'),
+    answerPair: invoke('remote:pairAnswer'),
+    // A phone asks to pair: cb({ id, name, code }); gone(id) when it expired.
+    onPair(cb, gone) {
+      const ask = (_e, req) => cb(req);
+      const away = (_e, id) => gone(id);
+      ipcRenderer.on('remote:pair', ask);
+      ipcRenderer.on('remote:pairGone', away);
+      return () => {
+        ipcRenderer.removeListener('remote:pair', ask);
+        ipcRenderer.removeListener('remote:pairGone', away);
+      };
+    },
     onStatus(cb) {
       const listener = (_e, status) => cb(status);
       ipcRenderer.on('remote:status', listener);

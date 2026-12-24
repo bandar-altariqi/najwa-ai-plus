@@ -10,7 +10,7 @@
 
 const http = require('http');
 const os = require('os');
-const { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, lock, unlock } = require('./remote');
+const { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, lock, unlock, splitRequest } = require('./remote');
 
 const MAX_BODY = 64 * 1024 * 1024;  // a chat with pictures (each about 350 KB here) can be big
 // Everything except a chat (hello, models, cancel, approve) is tiny. A body
@@ -70,12 +70,22 @@ function failureBucket(req) {
   return said ? `tunnel ${said.slice(0, 64)}` : ip;
 }
 
+// What a phone that isn't paired may still do when only paired phones are
+// allowed: be found, and ask to pair.
+const UNPAIRED_OPS = new Set(['hello', 'pair']);
+
 /**
- * @param getKey    async () => AES-GCM link key, or null when sharing is off
- * @param handlers  { op: async (msg, { emit, signal }) => result }
- * @param limits    overrides for the limits above, for tests
+ * @param getKey         async () => AES-GCM link key, or null when sharing is off
+ * @param handlers       { op: async (msg, { emit, signal }) => result }; msg.pairedDevice
+ *                       is the paired phone's id (null for the sync key), set here, never by the phone
+ * @param deviceKey      async (id) => a paired phone's AES-GCM key, or null (removed, unknown)
+ * @param allowUnpaired  () => whether phones may use the sync key's link key (not only 'hello' and 'pair')
+ * @param onDevice       (id) => a paired phone was let in (for "last connection")
+ * @param onRequest      ({ from, device, phone, name, op, ok, why }) => each request, let in or
+ *                       refused (src/connection-log.js); never what was in it
+ * @param limits         overrides for the limits above, for tests
  */
-function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', heartbeatMs = 15000, graceMs = 5 * 60 * 1000, awayMs = AWAY_MS, limits = {} }) {
+function startRemoteServer({ getKey, handlers, deviceKey = async () => null, allowUnpaired = () => true, onDevice = () => {}, onRequest = () => {}, port = PORT, host = '0.0.0.0', heartbeatMs = 15000, graceMs = 5 * 60 * 1000, awayMs = AWAY_MS, limits = {} }) {
   const maxBody = limits.maxBody ?? MAX_BODY;
   const smallBody = limits.smallBody ?? SMALL_BODY;
   const maxBigReads = limits.maxBigReads ?? MAX_BIG_READS;
@@ -186,22 +196,37 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
       return;
     }
     const ip = failureBucket(req);
+    const note = (fields) => {
+      try {
+        onRequest({ from: ip, ...fields });
+      } catch {
+        // the log must never stop a request
+      }
+    };
     if (blocked(ip)) {
+      note({ ok: false, why: 'too many' });
       res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
       return;
     }
     const body = await readBody(req, res);
     if (body === null) return;
 
-    const key = await getKey();
-    if (!key) {
+    const linkKey = await getKey();
+    if (!linkKey) {
       res.writeHead(503).end();
       return;
     }
     let msg;
+    let key;
+    let deviceId = null;
     try {
-      msg = await unlock(key, body.trim());
+      let text;
+      ({ deviceId, text } = splitRequest(body.trim()));
+      key = deviceId ? await deviceKey(deviceId) : linkKey;
+      if (!key) throw new Error('not paired');
+      msg = await unlock(key, text);
     } catch {
+      note({ ok: false, why: deviceId ? 'not paired' : 'wrong key', device: deviceId });
       failed(ip);
       res.writeHead(403).end();
       return;
@@ -209,11 +234,23 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
     const now = Date.now();
     for (const [n, t] of seen) if (now - t > 2 * MAX_SKEW_MS) seen.delete(n);
     if (typeof msg.nonce !== 'string' || seen.has(msg.nonce) || Math.abs(now - Number(msg.ts)) > MAX_SKEW_MS) {
+      note({ ok: false, why: 'replay or clock', device: deviceId });
       failed(ip);
       res.writeHead(403).end();
       return;
     }
     seen.set(msg.nonce, now);
+    msg.pairedDevice = deviceId;
+    const who = { device: deviceId, phone: typeof msg.deviceId === 'string' ? msg.deviceId : null, name: typeof msg.deviceName === 'string' ? msg.deviceName : null, op: typeof msg.op === 'string' ? msg.op : null };
+    if (deviceId) onDevice(deviceId);
+    else if (!allowUnpaired() && !UNPAIRED_OPS.has(msg.op)) {
+      note({ ...who, ok: false, why: 'not paired' });
+      const write = open(res, key, msg.nonce);
+      await write({ t: 'error', code: 'unpaired', message: 'This computer only lets in paired phones. Pair this phone in Settings → Models & providers.' });
+      res.end();
+      return;
+    }
+    note({ ...who, ok: true });
     if (msg.op !== 'chat' && body.length > smallBody) {
       res.writeHead(413).end();
       return;

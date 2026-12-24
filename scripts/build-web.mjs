@@ -33,6 +33,7 @@ await Promise.all([
   fs.copyFile(r('renderer/attach-files.js'), path.join(out, 'attach-files.js')),
   fs.copyFile(r('renderer/agent-files.js'), path.join(out, 'agent-files.js')),
   fs.copyFile(r('renderer/save-queue.js'), path.join(out, 'save-queue.js')),
+  fs.copyFile(r('renderer/passphrase.js'), path.join(out, 'passphrase.js')),
   fs.copyFile(r('src/lease.js'), path.join(out, 'lease.js')),
   fs.copyFile(r('renderer/styles.css'), path.join(out, 'styles.css')),
   fs.copyFile(r('renderer/fonts/ReadexPro-Arabic.woff2'), path.join(out, 'fonts/ReadexPro-Arabic.woff2')),

@@ -166,10 +166,27 @@ const nativeInfo = isNative && Capacitor.isPluginAvailable('Llama')
 const engine = async () => ((await nativeInfo).available ? native : local);
 const chatEngine = async () => ((await nativeInfo).available ? native.nativeEngine : local.onDevice);
 
+// This phone's own keys for the computers it's paired with (src/remote.js
+// "pairing"): on this phone only, never synced. { computer id: { deviceId, key } }
+const PAIRINGS_FILE = 'pairings.json';
+const pairings = {
+  async get(id) {
+    return ((await (await ready).readFile(PAIRINGS_FILE, {})) || {})[id] || null;
+  },
+  async set(id, value) {
+    const st = await ready;
+    const all = (await st.readFile(PAIRINGS_FILE, {})) || {};
+    if (value) all[id] = value;
+    else delete all[id];
+    await st.writeFile(PAIRINGS_FILE, all);
+  }
+};
+
 // The models of the user's computers, over Wi-Fi (see src/remote.js).
 const computers = remoteComputers({
   getKey: async () => (await syncReady).linkKey(),
-  getComputers: async () => (await (await ready).getSettings()).computers
+  getComputers: async () => (await (await ready).getSettings()).computers,
+  pairings
 });
 
 // The phone's own network code, for requests the web view can't make: Hermes
@@ -332,6 +349,14 @@ const menuListeners = new Set();
 const withStorage = (fn) => async (...args) => fn(await ready, ...args);
 
 window.balimda = {
+  // Najwa AI Plus: pairing this phone with a computer (src/remote.js pair).
+  pairing: {
+    async status() {
+      return Object.keys((await (await ready).readFile(PAIRINGS_FILE, {})) || {});
+    },
+    pair: (computerId, name, onCode) => computers.pair(computerId, name, onCode),
+    unpair: (computerId) => computers.unpair(computerId)
+  },
   // Allow or Deny tapped on the agent's notification (see app.agentAsks).
   onAgentAnswer(cb) {
     if (!NetPlugin) return () => {};

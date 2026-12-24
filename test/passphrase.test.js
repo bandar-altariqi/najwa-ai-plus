@@ -1,0 +1,21 @@
+// Najwa AI — © 2026 Bandar Altariqi. All rights reserved.
+// Licensed under the Najwa AI License (see LICENSE): non-commercial use only;
+// keep the Najwa AI name and the "Najwa AI by Bandar Altariqi" credit; no rebranding.
+
+// How strong a sync passphrase looks (renderer/passphrase.js).
+
+const test = require('node:test');
+const assert = require('node:assert');
+const Passphrase = require('../renderer/passphrase');
+
+test('common, short and repeated passphrases are weak; long random words or characters are strong', () => {
+  for (const p of ['password1234', 'Password123!', 'aaaaaaaaaaaa', '12345678abcd', 'najwa2026', 'qwertyqwerty']) {
+    assert.strictEqual(Passphrase.strength(p).level, 'weak', p);
+  }
+  for (const p of ['i love my cat', 'correct horse battery staple']) assert.strictEqual(Passphrase.strength(p).level, 'fair', p);
+  for (const p of ['tiger-maple-orbit-quilt-sunday', 'tiger maple orbit quilt sunday bridge', 'Xk9#mQ2!vL7p', 'كلمة سر طويلة جدا للمزامنة']) {
+    assert.strictEqual(Passphrase.strength(p).level, 'strong', p);
+  }
+  assert.strictEqual(Passphrase.bits(''), 0);
+  assert.strictEqual(Passphrase.NEW_MIN, 12);
+});
