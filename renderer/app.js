@@ -4057,8 +4057,26 @@ function shareWithPhoneCard(s, check, onCleanup) {
   };
   // The phones paired with this computer (src/paired-phones.js).
   const phoneList = h('div', { class: 'paired-phones' });
+  // Pairing only keeps phones out once unpaired ones aren't let in: said
+  // when a phone is paired and they still are, with a button that does it.
+  const unpairedBox = check('Let in phones that aren\'t paired (sync passphrase only)', s, 'shareAllowUnpaired');
+  const onlyPaired = h('button', { class: 'btn primary', text: 'Allow only paired phones' });
+  const pairNotice = h('div', { class: 'notice warn', role: 'status', hidden: true },
+    h('p', { text: 'Phones are paired, but any device with your sync passphrase can still use this computer without pairing. Allow only paired phones so pairing keeps the others out.' }),
+    onlyPaired);
+  let pairedCount = 0;
+  const drawNotice = () => { pairNotice.hidden = !(pairedCount > 0 && s.shareAllowUnpaired !== false); };
+  onlyPaired.addEventListener('click', () => {
+    const input = unpairedBox.querySelector('input');
+    input.checked = false;
+    input.dispatchEvent(new Event('change'));
+    drawNotice();
+  });
+  unpairedBox.querySelector('input').addEventListener('change', drawNotice);
   const drawPhones = async () => {
     const list = await api.remote.phones().catch(() => []);
+    pairedCount = list.length;
+    drawNotice();
     phoneList.replaceChildren(...(list.length ? list.map((p) => h('article', { class: 'device-row' },
       h('header', {}, h('h5', { dir: 'auto', text: p.name }), h('span', { class: 'badge ok', text: 'Paired' })),
       h('p', { text: p.lastSeen ? `Last connected ${new Date(p.lastSeen).toLocaleString(I18n.locale(), { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not connected yet' }),
@@ -4135,7 +4153,8 @@ function shareWithPhoneCard(s, check, onCleanup) {
     section('Paired phones',
       phoneList,
       h('div', { class: 'help', text: 'A paired phone has its own key, so you can remove one without changing your sync passphrase or the other phones.' }),
-      check('Let in phones that aren\'t paired (sync passphrase only)', s, 'shareAllowUnpaired'),
+      pairNotice,
+      unpairedBox,
       h('div', { class: 'help', text: 'Turn this off once all your phones are paired: then your sync passphrase alone isn\'t enough to use this computer, and a removed phone can\'t come back without pairing again here.' })),
     h('details', { class: 'connections card-section' },
       h('summary', { text: 'Connections' }),

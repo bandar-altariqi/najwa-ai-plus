@@ -662,6 +662,8 @@
     'On your Wi-Fi, or anywhere with Tailscale': 'عبر شبكة Wi-Fi، أو من أي مكان عبر Tailscale',
     'Pair this phone': 'ربط هذا الهاتف',
     'Paired': 'مرتبط',
+    'Allow only paired phones': 'السماح للهواتف المرتبطة فقط',
+    'Phones are paired, but any device with your sync passphrase can still use this computer without pairing. Allow only paired phones so pairing keeps the others out.': 'الهواتف مرتبطة، لكن أي جهاز يعرف كلمة مرور المزامنة ما زال يستخدم هذا الكمبيوتر بدون ربط. اسمح للهواتف المرتبطة فقط حتى يصير الربط هو طريق الدخول الوحيد.',
     'This phone has its own key for it.': 'لهذا الهاتف مفتاح خاص مع هذا الكمبيوتر.',
     'Connects with your sync passphrase for now.': 'الاتصال حاليًا بكلمة مرور المزامنة.',
     'Not paired': 'غير مرتبط',

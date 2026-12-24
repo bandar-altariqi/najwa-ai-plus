@@ -1349,3 +1349,8 @@ p.mono { font-family: inherit; font-size: 13px; word-break: normal; overflow-wra
   .device-row > footer { grid-column: 1; grid-row: auto; margin-top: 10px; }
   .device-row > footer .btn { inline-size: 100%; }
 }
+/* A notice that asks for one step, with its button. */
+.notice { display: grid; gap: 10px; justify-items: start; margin: 8px 0 12px; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.5; }
+.notice[hidden] { display: none; }
+.notice p { margin: 0; }
+.notice.warn { border: 1px solid color-mix(in srgb, #d69e2e 45%, transparent); background: color-mix(in srgb, #d69e2e 12%, transparent); }
