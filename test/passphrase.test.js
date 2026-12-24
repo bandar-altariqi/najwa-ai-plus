@@ -25,3 +25,7 @@ test('a random password with a separator in it is still strong (only real words 
   // Words joined any way, or run together in camelCase, are still words.
   for (const p of ['Tiger+Maple+42', 'Tiger/Maple/42', 'TigerMaple42!']) assert.strictEqual(Passphrase.strength(p).level, 'weak', p);
 });
+
+test('a long run of letters (random, or words with no gaps) is scored by its characters', () => {
+  for (const p of ['kqzvxjmwplrtbnhdgf', 'QMZVTRWPKJHXBNFDLS', 'كلمةسرطويلةجداجدا']) assert.strictEqual(Passphrase.strength(p).level, 'strong', p);
+});

@@ -261,7 +261,7 @@ function startRemoteServer({ getKey, handlers, deviceKey = async () => null, all
     for (const [n, t] of seen) if (now - t > 2 * MAX_SKEW_MS) seen.delete(n);
     if (typeof msg.nonce !== 'string' || seen.has(msg.nonce) || Math.abs(now - Number(msg.ts)) > MAX_SKEW_MS) {
       note({ ok: false, why: 'replay or clock', device: deviceId });
-      failed(ip);
+      failed(ip, deviceId);
       res.writeHead(403).end();
       return;
     }

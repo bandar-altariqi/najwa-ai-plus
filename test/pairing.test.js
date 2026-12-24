@@ -339,3 +339,36 @@ test('past the limits, a made-up claim to be a paired phone gets only its own fe
     await pc.server.close();
   }
 });
+
+test('a pairing again that isn\'t allowed keeps the phone\'s working pairing', async () => {
+  const key = syncKey();
+  let allow = true;
+  const pc = await computer(key, { unpaired: false, allow: async () => allow });
+  try {
+    const p = phone(key, pc.entry);
+    await p.client.pair('desk', 'Pixel');
+    allow = false;
+    await assert.rejects(p.client.pair('desk', 'Pixel'), /wasn't allowed/);
+    assert.strictEqual((await pc.phones.list()).length, 1);
+    assert.deepStrictEqual(await p.client.listModels(), ['qwen3:8b (Desk)']);
+  } finally {
+    await pc.server.close();
+  }
+});
+
+test('replays from a paired phone count under its id too, so they can\'t go on past the limits', async () => {
+  const key = syncKey();
+  const pc = await computer(key);
+  const url = `http://127.0.0.1:${pc.server.port}${PATH}`;
+  try {
+    const p = phone(key, pc.entry);
+    await p.client.pair('desk', 'Pixel');
+    await p.client.listModels();
+    const captured = p.sent.filter((b) => b.startsWith('d1.')).at(-1);
+    const statuses = [];
+    for (let i = 0; i < 112; i++) statuses.push((await fetch(url, { method: 'POST', headers: { 'CF-Connecting-IP': `192.0.2.${i % 200}` }, body: captured })).status);
+    assert.ok(statuses.includes(429), 'replays are stopped in the end');
+  } finally {
+    await pc.server.close();
+  }
+});

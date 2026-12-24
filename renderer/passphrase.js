@@ -27,13 +27,15 @@
     const whole = charBits(p);
     // Passphrases mostly made of words count each word as a word:
     // "Tiger-Maple-42" or "TigerMaple42" is two guesses from a word list and a
-    // number, not 13 random characters. A word is 3 or more letters in one
+    // number, not 13 random characters. A word is 3 to 10 letters in one
     // case pattern (tiger, Tiger, TIGER, or Arabic); camelCase is split. Random
     // characters (QmZvTr) aren't words, so a random password stays strong.
+    // shortcut: a longer run of letters counts as characters, since without a
+    // dictionary "correcthorsebattery" can't be told from random letters; it scores high.
     let plain = p;
     for (const c of COMMON) plain = plain.replace(new RegExp(c, 'gi'), '#');
     const runs = plain.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').match(/\p{L}+|[^\p{L}]+/gu) || [];
-    const isWord = (w) => w.length >= 3 && /^(\p{Ll}+|\p{Lu}\p{Ll}+|\p{Lu}+|\p{Lo}+)$/u.test(w);
+    const isWord = (w) => w.length >= 3 && w.length <= 10 && /^(\p{Ll}+|\p{Lu}\p{Ll}+|\p{Lu}+|\p{Lo}+)$/u.test(w);
     const words = runs.filter(isWord);
     const wordChars = words.join('').length;
     if (!words.length || wordChars < plain.replace(/\s/g, '').length / 2) return Math.max(0, Math.round(whole));
