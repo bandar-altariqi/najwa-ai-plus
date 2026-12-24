@@ -10,7 +10,7 @@
 
 const http = require('http');
 const os = require('os');
-const { PORT, PATH, MAX_SKEW_MS, lock, unlock } = require('./remote');
+const { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, lock, unlock } = require('./remote');
 
 const MAX_BODY = 64 * 1024 * 1024;  // a chat with pictures (each about 350 KB here) can be big
 // Everything except a chat (hello, models, cancel, approve) is tiny. A body
@@ -180,7 +180,8 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
       res.writeHead(204).end();
       return;
     }
-    if (req.method !== 'POST' || req.url !== PATH) {
+    // Both paths are the same endpoint (src/remote.js PATH).
+    if (req.method !== 'POST' || (req.url !== PATH && req.url !== NAJWA_PATH)) {
       res.writeHead(404).end();
       return;
     }

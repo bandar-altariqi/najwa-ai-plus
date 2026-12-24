@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { linkKey, lock, remoteComputers, PATH, publicAddress, computerUrls, computerEntry } = require('../src/remote');
+const { linkKey, lock, remoteComputers, PATH, NAJWA_PATH, publicAddress, computerUrls, computerEntry } = require('../src/remote');
 const { startRemoteServer, localAddresses } = require('../src/remote-server');
 const { toBase64 } = require('../src/sync');
 const { Storage } = require('../src/storage');
@@ -473,7 +473,7 @@ const tunnelFetch = (to, asked) => (url, opts) => {
   return fetch(url.startsWith('https://najwa.example.com') ? url.replace('https://najwa.example.com', to) : url, opts);
 };
 
-test('the phone reaches a computer through its public address, with the path added', async () => {
+test('the phone reaches a computer through its public address, with /najwa/v1 added', async () => {
   const key = syncKey();
   const pc = await computer(key);
   const local = `http://127.0.0.1:${pc.server.port}`;
@@ -482,7 +482,7 @@ test('the phone reaches a computer through its public address, with the path add
     let asked = [];
     let phone = client(key, { desk: { ...pc.addr, addrs: ['127.0.0.1'], port: 9, urls: ['https://najwa.example.com'] } }, { fetch: tunnelFetch(local, asked) });
     assert.strictEqual((await phone.listModels()).length, 2);
-    assert.ok(asked.includes(`https://najwa.example.com${PATH}`));
+    assert.ok(asked.includes(`https://najwa.example.com${NAJWA_PATH}`));
     assert.strictEqual(await phone.locate({ ...pc.addr, urls: ['https://najwa.example.com'] }), 'https://najwa.example.com');
     const result = await phone.streamChat({}, { model: 'qwen3.5:9b (Desk)', messages: [{ role: 'user', content: 'hi' }] }, () => {});
     assert.strictEqual(result.text, 'Hello from your PC');
@@ -491,7 +491,7 @@ test('the phone reaches a computer through its public address, with the path add
     asked = [];
     phone = client(key, { desk: { ...pc.addr, addrs: ['127.0.0.1', '127.0.0.1'], urls: ['https://najwa.example.com', 'https://najwa.example.com/'] } }, { fetch: tunnelFetch(local, asked) });
     assert.match(await phone.locate({ ...pc.addr, addrs: ['127.0.0.1', '127.0.0.1'], urls: ['https://najwa.example.com', 'https://najwa.example.com/'] }), /^(https:\/\/najwa\.example\.com|http:\/\/127\.0\.0\.1:\d+)$/);
-    assert.deepStrictEqual(asked.sort(), [`${local}${PATH}`, `https://najwa.example.com${PATH}`].sort());
+    assert.deepStrictEqual(asked.sort(), [`${local}${PATH}`, `https://najwa.example.com${NAJWA_PATH}`].sort());
 
     // An entry without urls (an older computer) works as before.
     asked = [];
@@ -505,4 +505,61 @@ test('the phone reaches a computer through its public address, with the path add
   const phone = client(key, {}, { probeMs: 500, fetch: async () => { throw new TypeError('offline'); } });
   await assert.rejects(phone.locate({ ...pc.addr, urls: ['https://najwa.example.com'] }), /tunnel to its public address/);
   await assert.rejects(phone.locate(pc.addr), /same Wi-Fi/);
+});
+
+test('/najwa/v1 and /balimda/v1 are the same endpoint; other paths are not', async () => {
+  assert.strictEqual(PATH, '/balimda/v1');
+  assert.strictEqual(NAJWA_PATH, '/najwa/v1');
+  const key = syncKey();
+  const pc = await computer(key);
+  const local = `http://127.0.0.1:${pc.server.port}`;
+  const hello = async (nonce) => lock(await linkKey(key), { op: 'hello', ts: Date.now(), nonce });
+  try {
+    for (const p of [PATH, NAJWA_PATH]) {
+      const res = await fetch(`${local}${p}`, { method: 'POST', body: await hello(`ok${p}`) });
+      assert.strictEqual(res.status, 200, p);
+      // Same authentication on both: another key is refused.
+      const other = await lock(await linkKey(syncKey()), { op: 'hello', ts: Date.now(), nonce: `bad${p}` });
+      assert.strictEqual((await fetch(`${local}${p}`, { method: 'POST', body: other })).status, 403, p);
+    }
+    for (const p of ['/najwa/v2', '/najwa', '/balimda/v1/', '/', `${NAJWA_PATH}?x=1`, '/NAJWA/v1']) {
+      assert.strictEqual((await fetch(`${local}${p}`, { method: 'POST', body: await hello(`no${p}`) })).status, 404, p);
+    }
+    assert.strictEqual((await fetch(`${local}${NAJWA_PATH}`)).status, 404);   // only POST
+  } finally {
+    await pc.server.close();
+  }
+});
+
+test('a phone uses /najwa/v1 through a public address, /balimda/v1 on the network, and falls back for an older computer', async () => {
+  const key = syncKey();
+  const pc = await computer(key);
+  const local = `http://127.0.0.1:${pc.server.port}`;
+  try {
+    // An older computer behind a tunnel: it only knows /balimda/v1.
+    const asked = [];
+    const olderBehindTunnel = (url, opts) => {
+      asked.push(url);
+      if (url.endsWith(NAJWA_PATH)) return Promise.resolve(new Response(null, { status: 404 }));
+      return fetch(url.replace('https://najwa.example.com', local), opts);
+    };
+    const entry = { ...pc.addr, addrs: [], urls: ['https://najwa.example.com'] };
+    const phone = client(key, { desk: entry }, { fetch: olderBehindTunnel });
+    assert.strictEqual((await phone.listModels()).length, 2);
+    const result = await phone.streamChat({}, { model: 'qwen3.5:9b (Desk)', messages: [{ role: 'user', content: 'hi' }] }, () => {});
+    assert.strictEqual(result.text, 'Hello from your PC');
+    assert.deepStrictEqual(asked.slice(0, 2), [`https://najwa.example.com${NAJWA_PATH}`, `https://najwa.example.com${PATH}`]);
+    assert.ok(asked.slice(2).every((u) => u === `https://najwa.example.com${PATH}`), asked.join(' '));
+
+    // On the network it's /balimda/v1 from the start (older computers know only that).
+    const lan = [];
+    const onLan = client(key, { desk: pc.addr }, { fetch: (url, opts) => { lan.push(url); return fetch(url, opts); } });
+    await onLan.listModels();
+    assert.ok(lan.length && lan.every((u) => u === `${local}${PATH}`), lan.join(' '));
+  } finally {
+    await pc.server.close();
+  }
+  // A public address that never answers (not even an older computer) is still reported as unreachable.
+  const phone = client(key, {}, { probeMs: 500, fetch: async (url) => (url.endsWith(NAJWA_PATH) ? new Response(null, { status: 404 }) : Promise.reject(new TypeError('offline'))) });
+  await assert.rejects(phone.locate({ ...pc.addr, addrs: [], urls: ['https://najwa.example.com'] }), /Couldn't reach Desk/);
 });

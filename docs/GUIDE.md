@@ -215,7 +215,7 @@ To use your computer's models from your phone anywhere (not only on your home Wi
   2. Run `cloudflared` for that tunnel on the computer.
   3. On the computer, in Settings → Models & providers → **Use from your phone**, enter the HTTPS address (`https://najwa.example.com`) under **Public address**.
 
-  The phone finds the address through sync, like the computer's other addresses, and uses whichever answers first. It must be `https://`, with nothing after the name. Requests stay encrypted with your sync passphrase, so the address alone doesn't let anyone in. Don't put Cloudflare Access in front of it: the app can't sign in to it. The address is kept on this computer only and isn't synced, so give each computer its own.
+  The phone finds the address through sync, like the computer's other addresses, and uses whichever answers first. It must be `https://`, with nothing after the name. Requests stay encrypted with your sync passphrase, so the address alone doesn't let anyone in. Don't put Cloudflare Access in front of it: the app can't sign in to it. To restrict the hostname with WAF rules, allow only `POST` to `/najwa/v1` and `/balimda/v1` and block everything else: newer phones use `/najwa/v1` and fall back to `/balimda/v1` for an older desktop app, and older phones use `/balimda/v1`. The address is kept on this computer only and isn't synced, so give each computer its own.
 
 Either way, Najwa AI (and `cloudflared`, for a tunnel) must stay running on the computer, and the computer must not sleep. **Keep this computer awake while sharing** takes care of that while the app is open.
 

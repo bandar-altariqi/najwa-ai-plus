@@ -19,7 +19,11 @@
 const { toBase64, fromBase64 } = require('./sync');
 
 const PORT = 47811;
+// Where requests go. PATH carries the app's old name (Balimda); computers
+// also answer at NAJWA_PATH, which phones use through a public HTTPS address
+// (falling back to PATH for an older computer, see locate). Both stay.
 const PATH = '/balimda/v1';
+const NAJWA_PATH = '/najwa/v1';
 const MAX_SKEW_MS = 5 * 60 * 1000;
 
 const utf8 = new TextEncoder();
@@ -165,6 +169,8 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   const found = new Map();   // computer id -> { url, at }
   const models = new Map();  // shown model name -> { computer, provider, model }
   let keyCache = null;       // { syncKey, key }
+  const oldPath = new Set(); // public addresses of computers from before NAJWA_PATH
+  const pathFor = (url) => (url.startsWith('https://') && !oldPath.has(url) ? NAJWA_PATH : PATH);
 
   async function key() {
     const syncKey = await getKey();
@@ -212,7 +218,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
       return e;
     };
     try {
-      const res = await fetch(`${url}${PATH}`, {
+      const res = await fetch(`${url}${pathFor(url)}`, {
         method: 'POST',
         // text/plain keeps this a "simple" request (no CORS preflight).
         headers: { 'Content-Type': 'text/plain' },
@@ -259,7 +265,13 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
     if (!fresh && known && Date.now() - known.at < 5 * 60 * 1000) return known.url;
     const urls = computerUrls(computer);
     let forbidden = false;
-    const attempts = urls.map((url) => call(url, 'hello', {}, { timeoutMs: probeMs }).then(() => url, (err) => {
+    // An older computer doesn't know NAJWA_PATH (404): it's asked at PATH from then on.
+    const hello = (url) => call(url, 'hello', {}, { timeoutMs: probeMs }).catch((err) => {
+      if (err.message !== 'error 404' || pathFor(url) !== NAJWA_PATH) throw err;
+      oldPath.add(url);
+      return call(url, 'hello', {}, { timeoutMs: probeMs });
+    });
+    const attempts = urls.map((url) => hello(url).then(() => url, (err) => {
       if (err.message === 'forbidden') forbidden = true;
       throw err;
     }));
@@ -583,4 +595,4 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   return { listModels, streamChat, approve, answerOn, agentOn, locate, call, watch, pushed, file };
 }
 
-module.exports = { PORT, PATH, MAX_SKEW_MS, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };
+module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };
