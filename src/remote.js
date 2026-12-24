@@ -19,7 +19,11 @@
 const { toBase64, fromBase64 } = require('./sync');
 
 const PORT = 47811;
+// Where requests go. PATH carries the app's old name (Balimda); computers
+// also answer at NAJWA_PATH, which phones use through a public HTTPS address
+// (falling back to PATH for an older computer, see locate). Both stay.
 const PATH = '/balimda/v1';
+const NAJWA_PATH = '/najwa/v1';
 const MAX_SKEW_MS = 5 * 60 * 1000;
 
 const utf8 = new TextEncoder();
@@ -27,6 +31,57 @@ const fromUtf8 = new TextDecoder();
 const subtle = () => globalThis.crypto.subtle;
 
 class RemoteError extends Error {}
+
+// A computer's public HTTPS address (a tunnel or reverse proxy that forwards
+// to PORT), as typed in the computer's settings. Returns the clean address
+// ('' when empty), or throws a RemoteError saying what's wrong. Only HTTPS:
+// the requests are encrypted anyway, but plain HTTP on the internet would show
+// which computer the phone talks to and when.
+function publicAddress(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new RemoteError('The public address isn\'t a web address. Use one like https://najwa.example.com.');
+  }
+  if (u.protocol !== 'https:') throw new RemoteError('The public address must start with https://.');
+  if (u.username || u.password) throw new RemoteError('The public address can\'t include a user name or password.');
+  if (u.search || u.hash || /[?#]/.test(raw)) throw new RemoteError('The public address can\'t include ? or #. Use just the address, like https://najwa.example.com.');
+  if (u.pathname !== '/') throw new RemoteError('The public address can\'t include a path. Use just the address, like https://najwa.example.com.');
+  return u.origin;
+}
+
+// Where the phone can try a computer: its public addresses as they are, then
+// its network addresses on its port. Older computers have no `urls`.
+function computerUrls(c) {
+  const urls = (Array.isArray(c && c.urls) ? c.urls : []).flatMap((u) => {
+    try {
+      return publicAddress(u) || [];
+    } catch {
+      return [];
+    }
+  });
+  const lan = (Array.isArray(c && c.addrs) ? c.addrs : []).map((a) => `http://${a.includes(':') ? `[${a}]` : a}:${c.port || PORT}`);
+  return [...new Set([...urls, ...lan])];
+}
+
+// A computer's entry in settings.computers (main.js publishes it). While it
+// shares: its network addresses, and its public address (when set and valid)
+// in `urls`, apart, because older phones would make a broken address of it in
+// `addrs`. Stopped: turned off, without the public address.
+function computerEntry(info, publicUrl, sharing = true) {
+  const { urls: _urls, enabled: _on, ...rest } = info;
+  return sharing ? { ...rest, ...(publicUrl ? { urls: [publicUrl] } : {}), enabled: true } : { ...rest, enabled: false };
+}
+
+// What to check when a computer can't be reached.
+function reachHint(c) {
+  return Array.isArray(c.urls) && c.urls.length
+    ? 'Check that it\'s on with Najwa AI Plus open, and that the tunnel to its public address is running.'
+    : 'Check that it\'s on with Najwa AI Plus open, and that your phone is on the same Wi-Fi (or both are on Tailscale).';
+}
 
 // AES-GCM key for this link, derived from the sync key (base64).
 async function linkKey(syncKey) {
@@ -114,6 +169,8 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   const found = new Map();   // computer id -> { url, at }
   const models = new Map();  // shown model name -> { computer, provider, model }
   let keyCache = null;       // { syncKey, key }
+  const oldPath = new Set(); // public addresses of computers from before NAJWA_PATH
+  const pathFor = (url) => (url.startsWith('https://') && !oldPath.has(url) ? NAJWA_PATH : PATH);
 
   async function key() {
     const syncKey = await getKey();
@@ -123,7 +180,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   }
 
   async function computers() {
-    const list = Object.values((await getComputers()) || {}).filter((c) => c && c.enabled && Array.isArray(c.addrs) && c.addrs.length);
+    const list = Object.values((await getComputers()) || {}).filter((c) => c && c.enabled && computerUrls(c).length);
     if (!list.length) {
       throw new RemoteError('No computer is sharing its models yet. In Najwa AI Plus on your computer, open Settings → Models & providers and turn on "Let my phone use this computer\'s models".');
     }
@@ -161,7 +218,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
       return e;
     };
     try {
-      const res = await fetch(`${url}${PATH}`, {
+      const res = await fetch(`${url}${pathFor(url)}`, {
         method: 'POST',
         // text/plain keeps this a "simple" request (no CORS preflight).
         headers: { 'Content-Type': 'text/plain' },
@@ -206,9 +263,15 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
     await key();
     const known = found.get(computer.id);
     if (!fresh && known && Date.now() - known.at < 5 * 60 * 1000) return known.url;
-    const urls = computer.addrs.map((a) => `http://${a.includes(':') ? `[${a}]` : a}:${computer.port || PORT}`);
+    const urls = computerUrls(computer);
     let forbidden = false;
-    const attempts = urls.map((url) => call(url, 'hello', {}, { timeoutMs: probeMs }).then(() => url, (err) => {
+    // An older computer doesn't know NAJWA_PATH (404): it's asked at PATH from then on.
+    const hello = (url) => call(url, 'hello', {}, { timeoutMs: probeMs }).catch((err) => {
+      if (err.message !== 'error 404' || pathFor(url) !== NAJWA_PATH) throw err;
+      oldPath.add(url);
+      return call(url, 'hello', {}, { timeoutMs: probeMs });
+    });
+    const attempts = urls.map((url) => hello(url).then(() => url, (err) => {
       if (err.message === 'forbidden') forbidden = true;
       throw err;
     }));
@@ -219,7 +282,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
     } catch {
       found.delete(computer.id);
       if (forbidden) throw new RemoteError(`${computer.name} didn't accept this phone. Make sure both use the same sync account and passphrase.`);
-      throw new RemoteError(`Couldn't reach ${computer.name}. Check that it's on with Najwa AI Plus open, and that your phone is on the same Wi-Fi (or both are on Tailscale).`);
+      throw new RemoteError(`Couldn't reach ${computer.name}. ${reachHint(computer)}`);
     }
   }
 
@@ -363,7 +426,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
         onInfo({ kind: 'status', text: '' });
       }
       if (kept) throw leftThere();
-      throw new RemoteError(`Couldn't reconnect to ${name} to finish the reply (${last.message}). Check that it's on with Najwa AI Plus open and on the same Wi-Fi. The reply so far is kept: tap Regenerate to try again.`);
+      throw new RemoteError(`Couldn't reconnect to ${name} to finish the reply (${last.message}). ${reachHint(target.computer)} The reply so far is kept: tap Regenerate to try again.`);
     }
   }
 
@@ -414,7 +477,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   // it (or a reply written there for this phone).
   async function answerOn(computerId, payload) {
     const computer = ((await getComputers()) || {})[computerId];
-    if (!computer || !computer.enabled || !Array.isArray(computer.addrs)) {
+    if (!computer || !computer.enabled || !computerUrls(computer).length) {
       throw new RemoteError('That computer isn\'t sharing its models right now, so answer there.');
     }
     return call(await locate(computer), 'approve', { provider: null, payload }, { timeoutMs: 15000 });
@@ -424,7 +487,7 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   async function agentOn(computerId, op, payload = {}) {
     if (!['agentProjects', 'agentCheckpoints', 'agentUndo'].includes(op)) throw new RemoteError('Unknown request.');
     const computer = ((await getComputers()) || {})[computerId];
-    if (!computer || !computer.enabled || !Array.isArray(computer.addrs)) {
+    if (!computer || !computer.enabled || !computerUrls(computer).length) {
       throw new RemoteError('That computer isn\'t sharing with this phone right now.');
     }
     return call(await locate(computer), op, payload, { timeoutMs: 15000 });
@@ -532,4 +595,4 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, probe
   return { listModels, streamChat, approve, answerOn, agentOn, locate, call, watch, pushed, file };
 }
 
-module.exports = { PORT, PATH, MAX_SKEW_MS, RemoteError, linkKey, lock, unlock, lines, remoteComputers, modelName };
+module.exports = { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, RemoteError, publicAddress, computerUrls, computerEntry, linkKey, lock, unlock, lines, remoteComputers, modelName };

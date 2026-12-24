@@ -854,7 +854,7 @@ test('gdrive: a Plus set up before it had its own space moves there, same passph
 
 test('the computer tags its entry, and announces itself again when the sync key changes', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main, /publishComputer\(id, \{[^}]*tag: await sync\.computerTag\(\) \}\)/);
+  assert.match(main, /publishComputer\(id, computerEntry\(\{[^}]*tag: await sync\.computerTag\(\) \}, publicUrl\)\)/);
   assert.match(main, /const keyChanged = sync\.linkKey\(\) !== publishedKey;/);
   assert.match(main, /if \(keyChanged \|\| /);
 });

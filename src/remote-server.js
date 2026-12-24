@@ -10,7 +10,7 @@
 
 const http = require('http');
 const os = require('os');
-const { PORT, PATH, MAX_SKEW_MS, lock, unlock } = require('./remote');
+const { PORT, PATH, NAJWA_PATH, MAX_SKEW_MS, lock, unlock } = require('./remote');
 
 const MAX_BODY = 64 * 1024 * 1024;  // a chat with pictures (each about 350 KB here) can be big
 // Everything except a chat (hello, models, cancel, approve) is tiny. A body
@@ -56,6 +56,18 @@ function localAddresses(interfaces = os.networkInterfaces()) {
   }
   const rank = (ip) => (/^(192\.168|10)\./.test(ip) ? 0 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 1 : 2);
   return [...new Set(out)].sort((a, b) => rank(a) - rank(b));
+}
+
+// Whose refused requests a request counts toward (see tooManyFailures).
+// Behind a tunnel on this computer (cloudflared) every request comes from
+// loopback, so one stranger's failures would lock the user's own phone out:
+// there, the address the tunnel gives (CF-Connecting-IP) counts instead. Only
+// from loopback: a device on the network could write any address in it.
+function failureBucket(req) {
+  const ip = (req.socket && req.socket.remoteAddress) || '';
+  const loopback = /^(127\.|::1$|::ffff:127\.)/.test(ip);
+  const said = loopback && req.headers ? String(req.headers['cf-connecting-ip'] || '').trim() : '';
+  return said ? `tunnel ${said.slice(0, 64)}` : ip;
 }
 
 /**
@@ -168,11 +180,12 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
       res.writeHead(204).end();
       return;
     }
-    if (req.method !== 'POST' || req.url !== PATH) {
+    // Both paths are the same endpoint (src/remote.js PATH).
+    if (req.method !== 'POST' || (req.url !== PATH && req.url !== NAJWA_PATH)) {
       res.writeHead(404).end();
       return;
     }
-    const ip = req.socket.remoteAddress || '';
+    const ip = failureBucket(req);
     if (blocked(ip)) {
       res.writeHead(429, { 'Retry-After': String(Math.ceil(failWindowMs / 1000)), Connection: 'close' }).end();
       return;
@@ -265,7 +278,7 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
   // Starts the reply stream: encrypted lines, each tagged with the request's
   // nonce. Returns write(evt), which resolves once that line is written.
   function open(res, key, nonce) {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
     let chain = Promise.resolve();
     return (evt) => {
       chain = chain.then(async () => {
@@ -422,4 +435,4 @@ function startRemoteServer({ getKey, handlers, port = PORT, host = '0.0.0.0', he
   });
 }
 
-module.exports = { startRemoteServer, localAddresses, STOPPED, LOST };
+module.exports = { startRemoteServer, localAddresses, failureBucket, STOPPED, LOST };

@@ -39,6 +39,9 @@ const DEFAULT_SETTINGS = {
   computers: {},
   shareWithPhone: false,
   shareKeepAwake: true,   // keep the computer awake while sharing with the phone
+  // This computer's public HTTPS address for the phone (a tunnel to the sharing
+  // port), '' for none. Not synced, so two computers never publish the same one.
+  sharePublicAddress: '',
   // Voice chat (per device, not synced): the language you talk in ('' = the
   // device's language), recognising speech only on the device, reading
   // replies aloud, and how fast they're read.

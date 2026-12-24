@@ -17,7 +17,7 @@ const { isAllowedExternal } = require('./renderer/report');
 const I18n = require('./renderer/i18n');
 const tr = (text) => I18n.t(text);
 const { desktopGoogleAuth } = require('./src/google-auth-desktop');
-const { linkKey } = require('./src/remote');
+const { linkKey, publicAddress, computerEntry } = require('./src/remote');
 const { startRemoteServer, localAddresses } = require('./src/remote-server');
 const { createVoice } = require('./src/voice-desktop');
 const { readLink } = require('./src/link-reader');
@@ -237,6 +237,9 @@ let remoteKey = null;     // { syncKey, key }
 let remoteError = null;
 let shareWanted = false;  // settings.shareWithPhone, as last read
 let publishedKey = null;  // the sync key this computer last announced itself with
+let publicWanted = '';    // settings.sharePublicAddress, as last read
+let publicUrl = '';       // ...checked (src/remote.js publicAddress), '' when unset or wrong
+let publicError = null;   // what's wrong with it
 
 // Keeping the computer awake for the phone. An idle computer goes to sleep
 // however busy it is answering the phone (only the keyboard and mouse count),
@@ -645,6 +648,14 @@ async function doUpdateRemote() {
   const settings = await storage.getSettings();
   shareWanted = !!settings.shareWithPhone;
   keepAwake = settings.shareKeepAwake !== false;
+  publicWanted = settings.sharePublicAddress || '';
+  try {
+    publicUrl = publicAddress(publicWanted);
+    publicError = null;
+  } catch (err) {
+    publicUrl = '';
+    publicError = err.message;
+  }
   const wanted = shareWanted && !!sync.linkKey();
   try {
     if (wanted && !remote) {
@@ -664,9 +675,9 @@ async function doUpdateRemote() {
     const known = (settings.computers || {})[id];
     if (remote) {
       // The tag says which sync key it uses (phones skip other keys' computers).
-      await storage.publishComputer(id, { id, name: computerName(), addrs: localAddresses(), port: remote.port, enabled: true, tag: await sync.computerTag() });
-    } else if (known && known.enabled) {
-      await storage.publishComputer(id, { ...known, enabled: false });
+      await storage.publishComputer(id, computerEntry({ id, name: computerName(), addrs: localAddresses(), port: remote.port, tag: await sync.computerTag() }, publicUrl));
+    } else if (known && (known.enabled || known.urls)) {
+      await storage.publishComputer(id, computerEntry(known, '', false));
     }
   }
   send('remote:status', remoteStatus());
@@ -679,6 +690,8 @@ function remoteStatus() {
     name: computerName(),
     addrs: remote ? localAddresses() : [],
     port: remote ? remote.port : null,
+    publicAddress: remote ? publicUrl : '',
+    publicError,
     error: remoteError
   };
 }
@@ -765,7 +778,7 @@ function registerIpc() {
   ipcMain.handle('settings:save', async (_e, s) => {
     const saved = await storage.saveSettings(s);
     const was = !!remote;
-    if (!!saved.shareWithPhone !== was) await updateRemote();
+    if (!!saved.shareWithPhone !== was || (saved.sharePublicAddress || '') !== publicWanted) await updateRemote();
     keepAwake = saved.shareKeepAwake !== false;
     updateAwake();
     return saved;
