@@ -44,6 +44,7 @@ const { compactMessages, summaryStore, SUMMARY_SYSTEM } = require('./src/agent/c
 const { expandCommand, listCommands, listSkills, addSkillsFromGitHub, removeSkill } = require('./src/agent/commands');
 const { createReviewer } = require('./src/agent/reviewer');
 const { backgroundJobs } = require('./src/agent/shell');
+const { loadLoginPath } = require('./src/login-path');
 const os = require('os');
 
 // Najwa AI Plus: Najwa AI with a full agent harness (src/agent/). It has its
@@ -78,6 +79,9 @@ if (process.platform === 'linux') app.commandLine.appendSwitch('enable-speech-di
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 }
+
+// The terminal's PATH, so "npx …" connectors and agent commands are found.
+const loginPathReady = loadLoginPath();
 
 app.on('second-instance', () => {
   if (!mainWindow) return;
@@ -365,11 +369,18 @@ async function enabledProviders(settings) {
   });
 }
 
+// A connector started right at launch waits until the terminal's PATH is in.
+const waitForPath = (t) => ({
+  ...t,
+  request: async (...a) => { await loginPathReady; return t.request(...a); },
+  notify: async (...a) => { await loginPathReady; return t.notify(...a); }
+});
+
 // Connectors (Settings → Connectors): their tools, kept connected between
 // replies; and the user's answers when one wants to change something.
 const connectors = connectorHub({
   transportFor: (c) => (c.kind === 'command'
-    ? stdioTransport({ command: c.command, args: c.args || [], env: c.env || {} })
+    ? waitForPath(stdioTransport({ command: c.command, args: c.args || [], env: c.env || {} }))
     : httpTransport({ url: urlOf(c), headers: c.token ? { Authorization: `Bearer ${c.token}` } : {} })),
   version: app.getVersion()
 });
