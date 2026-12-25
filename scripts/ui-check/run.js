@@ -358,6 +358,25 @@ const srv = http.createServer((req, res) => {
     return { buttons: buttons.length, order, aborted, interrupted: !!r.interrupted, label: buttons[0].textContent };
   });
   out(`queue: "Send now" on a waiting message sends it first and stops the reply (${JSON.stringify(sendNow)})`, !!sendNow && sendNow.buttons === 2 && sendNow.order[0] === 'This Linux I meant' && sendNow.aborted[0] === 'ui-check-req' && sendNow.interrupted && sendNow.label === 'Send now');
+  // Phone: the model sheet's "Refresh the list" asks for the models again (as Test connection does) and opens the sheet again.
+  const refreshed = await page.evaluate(async () => {
+    document.querySelectorAll('dialog.modal').forEach((d) => d.close());
+    let asked = 0;
+    const models = api.ai.models;
+    api.ai.models = async (id) => { asked++; return models(id); };
+    el.modelBtn.click();
+    await new Promise((r) => setTimeout(r, 200));
+    const row = document.querySelector('dialog.modal .pick-refresh');
+    if (!row) { api.ai.models = models; return null; }
+    const first = row.textContent.trim();
+    row.click();
+    await new Promise((r) => setTimeout(r, 600));
+    const open = document.querySelectorAll('dialog.modal .pick-refresh').length;
+    document.querySelectorAll('dialog.modal').forEach((d) => d.close());
+    api.ai.models = models;
+    return { first, asked, open };
+  });
+  out(`phone: "Refresh the list" in the model sheet loads the models again (${JSON.stringify(refreshed)})`, !!refreshed && /Refresh the list/.test(refreshed.first) && refreshed.asked > 0 && refreshed.open === 1);
   // A computer's model is told which system that computer runs (published through sync), so it doesn't guess Windows.
   const osNote = await page.evaluate(() => {
     const before = S.settings.computers;

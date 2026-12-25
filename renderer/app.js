@@ -809,7 +809,10 @@ function updateModelButton() {
   el.modelBtn.title = name.textContent;
 }
 
-function openSelectSheet(select, title) {
+// `refresh`: a "Refresh the list" row at the top (the model sheet, on the
+// phone, where the top bar has no ⟳): it loads the lists again, reaching the
+// computer anew, and opens the sheet again with what it found.
+function openSelectSheet(select, title, { refresh = null } = {}) {
   let picked = null;
   let close = null;
   const check = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -828,6 +831,28 @@ function openSelectSheet(select, title) {
     }, name, mark);
   };
   const body = h('div', { class: 'pick-list' });
+  if (refresh) {
+    const failed = Object.keys(S.modelErrors || {});
+    const label = h('span', { class: 'pick-name', text: 'Refresh the list' });
+    const again = h('button', {
+      type: 'button',
+      class: 'pick-row pick-refresh',
+      onclick: async () => {
+        if (again.disabled) return;
+        again.disabled = true;
+        label.textContent = 'Refreshing the model list…';
+        try {
+          await refresh();
+        } finally {
+          close();
+          openSelectSheet(select, title, { refresh });
+        }
+      }
+    }, label, h('span', { class: 'pick-check', 'aria-hidden': 'true', text: '⟳' }));
+    body.append(again);
+    const note = failed.length === 1 && failed[0] === 'computer' ? 'The computer is not reachable right now.' : `Not reachable: ${failed.map(providerLabel).join(', ')}`;
+    if (failed.length) body.append(h('div', { class: 'pick-note', role: 'status', text: note }));
+  }
   for (const child of select.children) {
     if (child.tagName === 'OPTGROUP') {
       const opts = [...child.children].filter((o) => o.tagName === 'OPTION');
@@ -5255,7 +5280,7 @@ function bindEvents() {
   });
   el.title.addEventListener('click', renameChat);
   el.modelSelect.addEventListener('change', onModelChange);
-  el.modelBtn.addEventListener('click', () => openSelectSheet(el.modelSelect, 'Choose a model'));
+  el.modelBtn.addEventListener('click', () => openSelectSheet(el.modelSelect, 'Choose a model', { refresh: loadModels }));
   el.assistantSelect.addEventListener('change', onAssistantChange);
   el.sendBtn.addEventListener('click', send);
   el.stopBtn.addEventListener('click', stopCurrent);
@@ -5402,7 +5427,12 @@ function bindEvents() {
   // Leaving the app: save the chats waiting for their timer, and sync (phone).
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveAndSyncNow();
-    else autoResumeSoon(1500);
+    else {
+      autoResumeSoon(1500);
+      // Back in the app and a computer (or server) wasn't reachable: try again
+      // by itself, as a phone often comes back on another network.
+      if (Object.keys(S.modelErrors || {}).length) loadModels().catch(() => {});
+    }
   });
   window.addEventListener('pagehide', saveAndSyncNow);
   window.addEventListener('najwa:background', saveAndSyncNow);
