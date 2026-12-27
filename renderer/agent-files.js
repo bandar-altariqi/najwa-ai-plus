@@ -62,7 +62,10 @@
   /** The file paths named in a reply's text, in order, without repeats. */
   function filePaths(text) {
     const out = [];
-    const s = String(text || '').replace(/^\s*<think>[\s\S]*?(<\/think>|$)/, '');
+    // In a code block, only a path alone on its line: one inside a command
+    // ("chmod 600 ~/key.txt") is an instruction, not a file that was made.
+    const s = String(text || '').replace(/^\s*<think>[\s\S]*?(<\/think>|$)/, '')
+      .replace(/```[^\n]*\n([\s\S]*?)(```|$)/g, (all, body) => body.split('\n').filter((l) => /^\s*\S+\s*$/.test(l)).join('\n'));
     for (const m of s.matchAll(PATH)) {
       const p = m[1];
       if (!p.includes('/') || /\/\.\.?(\/|$)/.test(p) || p.startsWith('//')) continue;

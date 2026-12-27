@@ -558,7 +558,9 @@ function remoteComputers({ getKey, getComputers, fetch = globalThis.fetch, pairi
     if (unreachable.length) {
       throw new RemoteError(`Couldn't reach ${unreachable.join(', ')} to get ${name}. Check that it's on with Najwa AI open. If the file was made on another computer, open Najwa AI there, set up sync with this phone's passphrase, and turn on "Let my phone use this computer's models" in Settings → Models & providers.`);
     }
-    throw new RemoteError(`${name} isn't on ${missing.join(', ')}. It's on the computer where it was made: open Najwa AI there, set up sync with this phone's passphrase, and turn on "Let my phone use this computer's models" in Settings → Models & providers.`);
+    // It may never have been made (an agent naming a file for the user to
+    // create), or was moved: the computers asked are the ones that matter.
+    throw new RemoteError(`${name} isn't on ${missing.join(', ')}. It may not have been made yet, or it was moved or deleted. If it was made on another computer, open Najwa AI there and share it with this phone.`);
   }
 
   // Answers a question a computer's connector asked, from a chat synced from

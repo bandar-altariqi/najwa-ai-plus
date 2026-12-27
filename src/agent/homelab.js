@@ -108,7 +108,7 @@ const HOMELAB_DEFS = {
  * @param see        the firewall
  * @param run        (host, command, timeoutMs, signal) -> { code, output } (ssh; replaceable for tests)
  */
-function homelabTools({ machines, mode, approve, see = (t) => ({ text: t, hidden: 0 }), run = ssh, secondOpinion = async () => ({ note: '', force: false }) }) {
+function homelabTools({ machines, mode, approve, see = (t) => ({ text: t, hidden: 0 }), restore = (t) => t, run = ssh, secondOpinion = async () => ({ note: '', force: false }) }) {
   const find = (name) => machines.find((m) => m.name.toLowerCase() === String(name || '').toLowerCase());
   return {
     list_machines() {
@@ -134,7 +134,8 @@ function homelabTools({ machines, mode, approve, see = (t) => ({ text: t, hidden
         if (choice === 'deny') return { text: 'The user didn\'t allow this command. Don\'t run it another way: ask them what they\'d like instead.', error: true, label: `${label} (not allowed)` };
       }
       const timeoutMs = Math.min(600, Math.max(1, Number(args.timeout_seconds) || 60)) * 1000;
-      const r = await run(m.host, command, timeoutMs, signal);
+      // Placeholders («secret-1», «secret:NAME») become the real values only here.
+      const r = await run(m.host, restore(command), timeoutMs, signal);
       if (r.error && r.code == null) {
         const why = /ENOENT/.test(r.error) ? 'SSH isn\'t installed on this computer (it\'s needed to reach machines).' : r.error;
         return { text: `Couldn't run it on ${m.name}: ${why}`, error: true, label: `${label} (didn't work)` };

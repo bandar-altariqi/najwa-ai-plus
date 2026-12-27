@@ -386,6 +386,51 @@ const srv = http.createServer((req, res) => {
     return text;
   });
   out(`identity: a computer's model is told that computer runs Linux (${JSON.stringify(osNote.slice(-120))})`, /That computer runs Linux\./.test(osNote) && /"deepseek-flash"/.test(osNote));
+  // A message sent while the agent works stays in view: past the last five steps, and after the reply (not folded away).
+  const steerSeen = await page.evaluate(() => {
+    const steer = { id: 's1', emoji: '💬', label: 'You: use the 5G one', text: 'use the 5G one', steer: true, status: 'read' };
+    const steps = Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, emoji: '🖥️', label: `Ran step ${i}`, status: 'completed' }));
+    const working = agentSteps({ pending: true, tools: [steps[0], steer, ...steps.slice(1)] });
+    const done = agentSteps({ pending: false, tools: [steps[0], steer, ...steps.slice(1)] });
+    const outside = [...done.children].some((c) => c.classList.contains('steer'));
+    return { working: working.textContent.includes('use the 5G one'), doneVisible: outside, summary: done.querySelector('summary').textContent };
+  });
+  out(`agent: a message sent mid-reply stays visible while working and after (${JSON.stringify(steerSeen)})`, steerSeen.working && steerSeen.doneVisible && steerSeen.summary === 'Used 7 tools');
+  // The agent asking for a password: a private box; the value goes with the answer only, never into the chat.
+  const secretAsk = async (lang) => page.evaluate(async (lang) => {
+    I18n.setLanguage(lang);
+    const before = S.current;
+    const msg = { id: 'ui-secret-m', role: 'assistant', content: 'I need the Wi-Fi password.', model: { provider: 'ollama', model: 'llama3.2' }, pending: true, tools: [],
+      approvals: [{ runId: 'local:ui-secret', approvalId: null, title: 'Wi-Fi password for hp_najwa', description: 'To add the network on the HP', command: '', choices: ['once', 'deny'], askKind: 'secret', state: 'pending' }] };
+    const chat = { id: 'ui-secret', title: 'Secret', messages: [{ id: 'u1', role: 'user', content: 'Add the hp_najwa Wi-Fi' }, msg] };
+    S.cache.set(chat.id, chat);
+    S.current = chat;
+    renderChat();
+    await new Promise((r) => setTimeout(r, 200));
+    const box = document.querySelector('.secret-ask');
+    if (!box) return null;
+    const input = box.querySelector('input');
+    const shot = { type: input.type, title: box.querySelector('.approval-title').textContent, give: box.querySelector('button[type=submit]').textContent };
+    if (lang !== 'en') { return { ...shot, keep: true }; }
+    let sent = null;
+    const approve = api.ai.approve;
+    api.ai.approve = async (provider, model, payload) => { sent = payload; return true; };
+    input.value = "Tr0ub4dor&3 it's";
+    input.dispatchEvent(new Event('input'));
+    box.requestSubmit();
+    await new Promise((r) => setTimeout(r, 300));
+    api.ai.approve = approve;
+    const kept = JSON.stringify(chat).includes('Tr0ub4dor');
+    const after = document.querySelector('.approval-done') ? document.querySelector('.approval-done').textContent : '';
+    S.cache.delete(chat.id);
+    S.current = before;
+    renderChat();
+    return { ...shot, secret: sent && sent.secret, choice: sent && sent.choice, kept, state: msg.approvals[0].state, after };
+  }, lang);
+  const secretAr = await secretAsk('ar');
+  await page.screenshot({ path: path.join(SHOTS, 'secret-box-ar.png') });
+  const secretEn = await secretAsk('en');
+  out(`agent: a password request shows a private box; the value goes with the answer and isn't kept in the chat (${JSON.stringify({ secretEn, secretAr })})`, !!secretEn && secretEn.type === 'password' && secretEn.secret === "Tr0ub4dor&3 it's" && secretEn.choice === 'once' && !secretEn.kept && secretEn.state === 'once' && /given/.test(secretEn.after) && !!secretAr && /إرسال إلى الوكيل/.test(secretAr.give));
   if (errs.length) { failed++; console.log('page errors:', errs); }
   console.log(failed ? `${failed} failed` : `All passed. Screenshots in ${SHOTS}`);
   await browser.close(); srv.close();

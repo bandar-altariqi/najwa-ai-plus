@@ -37,6 +37,11 @@ test('not files: links, other kinds, climbing up, and the model\'s thinking', ()
   assert.ok(AgentFiles.filePaths(`/${'a'.repeat(100000)} x`).length === 0);
 });
 
+test('a path inside a command in a code block is an instruction, not a file; one alone on its line counts', () => {
+  assert.deepStrictEqual(AgentFiles.filePaths("Run:\n```bash\nprintf '%s' 'PASS' > ~/hp_psk.txt\nchmod 600 ~/hp_psk.txt\n```\nThen tell me."), []);
+  assert.deepStrictEqual(AgentFiles.filePaths('Saved:\n```\n/home/me/report.pdf\n```'), ['/home/me/report.pdf']);
+});
+
 test('a file Hermes names with MEDIA: counts too', () => {
   assert.deepStrictEqual(AgentFiles.filePaths('MEDIA:/home/me/.hermes/cache/images/tv.png\n\nHere: MEDIA:~/out/report.pdf'),
     ['/home/me/.hermes/cache/images/tv.png', '~/out/report.pdf']);
@@ -150,7 +155,7 @@ test('the phone gets the file from the linked computer that has it, else says wh
     assert.strictEqual(Buffer.from(got.data, 'base64').toString(), 'word');
     // Made on a computer that isn't linked (the phone talks to Hermes there directly).
     await assert.rejects(phone({ desk }).file('/home/other/made/Report.docx'),
-      (err) => /^Report\.docx isn't on Desk\. It's on the computer where it was made/.test(err.message));
+      (err) => /^Report\.docx isn't on Desk\. It may not have been made yet/.test(err.message));
     await assert.rejects(phone({ desk, off }).file('/home/other/made/Report.docx'),
       (err) => /^Couldn't reach BandarPC to get Report\.docx\..*another computer/.test(err.message));
     // A real refusal from the computer is said as it is.

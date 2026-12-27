@@ -123,7 +123,7 @@ test('wired in on the computer and the phone; the window shows the card and refr
   const bridge = read('mobile/src/bridge.js');
   assert.match(bridge, /connectorInstaller\(\{\s*place: 'phone'/);
   const app = read('renderer/app.js');
-  assert.match(app, /\['edit', 'command', 'budget', 'install'\]\.includes\(evt\.askKind\)/);
+  assert.match(app, /\['edit', 'command', 'budget', 'install', 'secret'\]\.includes\(evt\.askKind\)/);
   assert.match(app, /if \(a\.askKind === 'install'\) return c === 'deny' \? 'Don\\'t add' : 'Add';/);
   assert.match(app, /if \(evt\.connectors\) S\.settings\.connectors = fresh\.connectors;/);
   // The model is told it can.

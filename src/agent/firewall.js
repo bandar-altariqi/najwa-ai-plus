@@ -59,6 +59,7 @@ const URL_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)([^\s@/]+)(@)/gi;
 const PLACEHOLDER_VALUE = /^(?:|x+|\*+|\.+|changeme|change[-_ ]?me|your[-_ ].*|<.*>|\$\{.*\}|\$[A-Z_]+|%.*%|\{\{.*\}\}|null|none|true|false|undefined|example|test|password|secret|todo|xxx.*|placeholder|«secret-\d+»)$/i;
 
 const MARK = /«secret-(\d+)»/g;
+const GIVEN_MARK = /«secret:([A-Z0-9_]{1,40})»/g;
 
 // Where a model runs: on this computer or this network, or in the cloud.
 function isLocalAddress(url) {
@@ -101,14 +102,32 @@ function createFirewall({ enabled = true, cloud = true, privateGlobs = [] } = {}
     return byValue.get(value);
   };
   const worth = (v) => v.trim().length >= 6 && !PLACEHOLDER_VALUE.test(v.trim());
+  // Secrets the user typed into the agent's private box (ask_secret), by
+  // name: hidden from every model, local ones too, as «secret:NAME».
+  const given = new Map();
+  const hideGiven = (text) => {
+    let out = text;
+    let n = 0;
+    for (const [name, value] of given) {
+      const parts = out.split(value);
+      n += parts.length - 1;
+      out = parts.join(`«secret:${name}»`);
+    }
+    return { out, n };
+  };
 
   return {
     active,
     // Text the model is about to read. Returns { text, hidden }.
     scrub(text) {
-      if (!active || !text) return { text: text || '', hidden: 0 };
-      let hidden = 0;
-      let out = String(text);
+      if (!text) return { text: '', hidden: 0 };
+      const g = hideGiven(String(text));
+      if (!active) {
+        hiddenTotal += g.n;
+        return { text: g.out, hidden: g.n };
+      }
+      let hidden = g.n;
+      let out = g.out;
       const swap = (v) => {
         hidden++;
         return markFor(v);
@@ -122,10 +141,19 @@ function createFirewall({ enabled = true, cloud = true, privateGlobs = [] } = {}
       return { text: out, hidden };
     },
     // Text the model wrote (a file, an edit, a command): real values back in.
-    restore(text) {
-      if (typeof text !== 'string' || !byMark.size) return text;
-      return text.replace(MARK, (m, n) => (byMark.has(Number(n)) ? byMark.get(Number(n)) : m));
+    // `shell`: a command, where the agent puts a given secret in single
+    // quotes ('«secret:NAME»'), so a ' inside the value is escaped.
+    // shortcut: POSIX quoting only; cmd.exe on Windows has none, so a value with " or & can break there.
+    restore(text, { shell = false } = {}) {
+      if (typeof text !== 'string' || (!byMark.size && !given.size)) return text;
+      return text.replace(MARK, (m, n) => (byMark.has(Number(n)) ? byMark.get(Number(n)) : m))
+        .replace(GIVEN_MARK, (m, name) => (!given.has(name) ? m : shell ? given.get(name).replace(/'/g, "'\\''") : given.get(name)));
     },
+    // A secret from the user's private box (see ask_secret in tools.js).
+    give(name, value) {
+      if (typeof value === 'string' && value) given.set(name, value);
+    },
+    hasGiven: (name) => given.has(name),
     // A cloud model asking for a private file: refused.
     checkPrivate(rel) {
       if (active && isPrivate(rel)) {

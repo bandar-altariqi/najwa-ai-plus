@@ -452,6 +452,15 @@ async function rememberCommand(start) {
   await storage.saveSettings({ ...settings, agent });
 }
 
+// Secrets the user typed into the agent's private box (ask_secret), per chat,
+// in memory only: gone when the app closes.
+const chatSecrets = new Map(); // chat id -> Map(name -> value)
+const secretsFor = (chatId) => {
+  if (!chatId) return new Map();
+  if (!chatSecrets.has(chatId)) chatSecrets.set(chatId, new Map());
+  return chatSecrets.get(chatId);
+};
+
 /**
  * The agent's tools for a reply in a chat with a project folder.
  * @param spec { root, mode } from the chat
@@ -461,15 +470,18 @@ async function agentToolset(providerId, cfg, settings, req, spec, onInfo, signal
   const a = { ...(DEFAULT_SETTINGS.agent || {}), ...(settings.agent || {}) };
   const privateGlobs = String(a.privateFiles || '').split('\n').map((l) => l.trim()).filter(Boolean);
   const firewall = createFirewall({ enabled: a.firewall !== false, cloud: !isLocalModel(providerId, cfg), privateGlobs });
+  const secrets = secretsFor(req.chatId);
+  for (const [name, value] of secrets) firewall.give(name, value);
   let reviewer = null;
   const rcfgOf = (r) => settings.providers[r.provider] || {};
   if (a.reviewer && a.reviewer.provider && a.reviewer.model && PROVIDERS[a.reviewer.provider] && (!a.localOnly || isLocalModel(a.reviewer.provider, rcfgOf(a.reviewer)))) {
     const rcfg = rcfgOf(a.reviewer);
     const rWall = createFirewall({ enabled: a.firewall !== false, cloud: !isLocalModel(a.reviewer.provider, rcfg), privateGlobs });
+    const giveAll = () => { for (const [name, value] of secrets) rWall.give(name, value); };
     reviewer = createReviewer({
       label: a.reviewer.model,
       cloud: !isLocalModel(a.reviewer.provider, rcfg),
-      scrub: (t) => rWall.scrub(t).text,
+      scrub: (t) => { giveAll(); return rWall.scrub(t).text; },
       chat: (r, sig) => plainReply(a.reviewer.provider, rcfg, { model: a.reviewer.model, ...r }, sig)
     });
   }
@@ -478,7 +490,7 @@ async function agentToolset(providerId, cfg, settings, req, spec, onInfo, signal
     root,
     chatId: req.chatId,
     mode: spec.mode || a.defaultMode || 'ask',
-    options: { rules: a.rules || [], dryRun: a.dryRun || 'risky', prices: a.prices || '', budgetUsd: a.budgetUsd || 0, budgetTokens: a.budgetTokens || 0, providerPrice: cfg.price || null, skillDirs: [agentDir, __dirname], trustedHooks: a.trustedHooks || [], onTrustHooks: (hash) => trustHooks(hash).catch(() => {}), runHelper: helperFor(providerId, cfg, req.model || '', a, settings, onInfo), machines: a.machines || '' },
+    options: { rules: a.rules || [], dryRun: a.dryRun || 'risky', prices: a.prices || '', budgetUsd: a.budgetUsd || 0, budgetTokens: a.budgetTokens || 0, providerPrice: cfg.price || null, skillDirs: [agentDir, __dirname], trustedHooks: a.trustedHooks || [], onTrustHooks: (hash) => trustHooks(hash).catch(() => {}), runHelper: helperFor(providerId, cfg, req.model || '', a, settings, onInfo), machines: a.machines || '', secrets },
     model: req.model || '',
     local: isLocalModel(providerId, cfg),
     firewall,
@@ -487,7 +499,8 @@ async function agentToolset(providerId, cfg, settings, req, spec, onInfo, signal
       // The answer goes in the run's replay too.
       return async (card) => {
         const choice = await ask(card);
-        onInfo({ kind: 'answer', title: card.title, choice });
+        // (a private box's value stays out of the replay)
+        onInfo({ kind: 'answer', title: card.title, choice: typeof choice === 'string' ? choice : choice.choice });
         return choice;
       };
     })(),

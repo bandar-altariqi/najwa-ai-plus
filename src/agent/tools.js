@@ -122,6 +122,18 @@ const DEFS = {
     description: 'Stop a background command.',
     parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
   },
+  ask_secret: {
+    description: 'Ask the user for a password, token or other secret in a private box in the chat. You never see the value: you get a placeholder like «secret:WIFI_PASSWORD» to write wherever it goes (run_command, run_on_machine, write_file, edit_file; in a command, in single quotes), and the real value is put in on the user\'s computer. Use this instead of asking the user to type a secret in the chat or save it in a file. Once given, a secret stays for this chat until the app closes.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'A short name in capitals, like WIFI_PASSWORD or GITHUB_TOKEN' },
+        label: { type: 'string', description: 'What to ask for, shown above the box, like "Wi-Fi password for hp_najwa"' },
+        why: { type: 'string', description: 'One sentence on what it is for' }
+      },
+      required: ['name', 'label']
+    }
+  },
   todo_write: {
     description: 'Write the to-do list for this task (the whole list each time), so the user sees the plan and progress. Keep exactly one item in_progress while working.',
     parameters: {
@@ -180,6 +192,7 @@ function describe(call) {
     case 'command_output': return `Checking ${a.id}`;
     case 'stop_command': return `Stopping ${a.id}`;
     case 'todo_write': return 'Updating the to-do list';
+    case 'ask_secret': return `Asking for ${quote(a.label || a.name, 60)}`;
     case 'use_skill': return `Using the skill ${quote(a.name, 40)}`;
     case 'web_guide': return a.action === 'read' ? `Reading the web guide ${quote(a.id, 50)}` : a.action === 'list' ? 'Listing the web guides' : `Searching the web guides for "${quote(a.query, 50)}"`;
     case 'ask_helper': return `Helper: ${quote(a.task, 70)}`;
@@ -195,7 +208,7 @@ function describe(call) {
 }
 
 function emoji(call) {
-  return { list_files: '📁', read_file: '📄', find_files: '🔎', search_files: '🔎', write_file: '✏️', edit_file: '✏️', run_command: '🖥️', command_output: '🖥️', stop_command: '🖥️', todo_write: '📋', git_status: '🌿', git_diff: '🌿', git_log: '🌿', git_commit: '🌿', use_skill: '🧩', web_guide: '📐', ask_helper: '🤝', delegate_work: '👷', list_machines: '🏠', run_on_machine: '🏠' }[call.name] || '🛠️';
+  return { list_files: '📁', read_file: '📄', find_files: '🔎', search_files: '🔎', write_file: '✏️', edit_file: '✏️', run_command: '🖥️', command_output: '🖥️', stop_command: '🖥️', todo_write: '📋', ask_secret: '🔑', git_status: '🌿', git_diff: '🌿', git_log: '🌿', git_commit: '🌿', use_skill: '🧩', web_guide: '📐', ask_helper: '🤝', delegate_work: '👷', list_machines: '🏠', run_on_machine: '🏠' }[call.name] || '🛠️';
 }
 
 const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
@@ -279,7 +292,7 @@ function agentTools({ root, chatId, mode = 'ask', options = {}, model = '', loca
   }
 
   async function runCommand(args, signal) {
-    const command = firewall.restore(String(args.command || '').trim());
+    const command = firewall.restore(String(args.command || '').trim(), { shell: process.platform !== 'win32' });
     if (!command) return { text: 'No command given.', error: true };
     const shown = String(args.command || '').trim();
     const rule = perms.forCommand(command);
@@ -403,7 +416,7 @@ function agentTools({ root, chatId, mode = 'ask', options = {}, model = '', loca
 
   // The user's machines (homelab.js), when there are any.
   const machines = parseMachines(options.machines || '');
-  const homelab = homelabTools({ machines, mode: perms.mode, approve, see, run: options.sshRun, secondOpinion });
+  const homelab = homelabTools({ machines, mode: perms.mode, approve, see, restore: (t) => firewall.restore(t, { shell: true }), run: options.sshRun, secondOpinion });
 
   const tools = {
     ...git,
@@ -603,6 +616,19 @@ function agentTools({ root, chatId, mode = 'ask', options = {}, model = '', loca
 
     stop_command(args) {
       return jobs.stop(String(args.id)) ? { text: `Stopped ${args.id}.` } : { text: `There's no background command ${args.id}.`, error: true };
+    },
+
+    async ask_secret(args) {
+      const name = String(args.name || '').toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'SECRET';
+      const mark = `«secret:${name}»`;
+      const label = quote(args.label || name.replace(/_/g, ' ').toLowerCase(), 80);
+      const use = `Write ${mark} wherever it goes (in run_command, run_on_machine, write_file or edit_file): the real value is put in on the user's computer. In a command, always put it in single quotes: '${mark}'. Don't print it, echo it or save it to a file unless the user asked for that.`;
+      if (firewall.hasGiven(name)) return { text: `The user already gave this. ${use}`, label: `🔑 ${label} (already given)` };
+      const answer = await approve({ title: label, description: quote(args.why || '', 300), command: '', choices: ['once', 'deny'], kind: 'secret' });
+      if (!answer || answer.choice === 'deny' || !answer.value) return { text: 'The user didn\'t give it. Don\'t ask for it in the chat: ask what they\'d like to do instead.', error: true, label: `🔑 ${label} (not given)` };
+      firewall.give(name, answer.value);
+      if (options.secrets) options.secrets.set(name, answer.value);
+      return { text: `The user typed it into a private box; you don't see it. ${use}`, label: `🔑 ${label} (given)` };
     },
 
     todo_write(args) {

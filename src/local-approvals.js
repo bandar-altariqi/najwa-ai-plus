@@ -29,12 +29,16 @@ function localApprovals() {
     asker(onInfo, signal, origin = null) {
       return (a) => new Promise((resolve) => {
         const id = `local:${Date.now().toString(36)}-${++n}`;
-        const done = (choice) => {
+        // A private box (kind 'secret') answers { choice, value }; the value
+        // is handed over here only, never put in the chat or the run's replay.
+        const secret = a.kind === 'secret';
+        const done = (choice, value = '') => {
           if (!pending.has(id)) return;
           pending.delete(id);
           clearTimeout(timer);
-          resolve(choice);
+          resolve(secret ? { choice: value ? choice : 'deny', value: choice === 'deny' ? '' : value } : choice);
         };
+        done.secret = secret;
         const timer = setTimeout(() => done('deny'), WAIT_MS);
         pending.set(id, done);
         if (signal) signal.addEventListener('abort', () => done('deny'), { once: true });
@@ -51,7 +55,8 @@ function localApprovals() {
     answer(payload) {
       const done = pending.get(payload.runId);
       if (!done) return false;
-      done(['once', 'session', 'always'].includes(payload.choice) ? payload.choice : 'deny');
+      const choice = ['once', 'session', 'always'].includes(payload.choice) ? payload.choice : 'deny';
+      done(done.secret ? (choice === 'deny' ? 'deny' : 'once') : choice, done.secret && typeof payload.secret === 'string' ? payload.secret.slice(0, 4096) : '');
       return true;
     }
   };

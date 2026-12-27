@@ -1550,7 +1550,7 @@ function agentEvent(chat, msg, evt) {
   } else if (evt.kind === 'approval') {
     msg.approvals = msg.approvals || [];
     const origin = evt.origin && evt.origin.id ? { id: String(evt.origin.id), name: String(evt.origin.name || 'another device').slice(0, 60), computer: !!evt.origin.computer } : null;
-    const askKind = ['edit', 'command', 'budget', 'install'].includes(evt.askKind) ? evt.askKind : null;
+    const askKind = ['edit', 'command', 'budget', 'install', 'secret'].includes(evt.askKind) ? evt.askKind : null;
     msg.approvals.push({ runId: evt.runId, approvalId: evt.approvalId || null, generation: Number.isInteger(evt.generation) ? evt.generation : null, connectorId: evt.connectorId ? String(evt.connectorId) : null, origin, title: evt.title ? String(evt.title).slice(0, 200) : null, command: String(evt.command || '').slice(0, askKind ? 12000 : 2000), description: String(evt.description || '').slice(0, askKind ? 1500 : 500), choices: Array.isArray(evt.choices) && evt.choices.length ? evt.choices : ['once', 'deny'], askKind, state: 'pending' });
     if (askKind) agentSays(chat, I18n.lang() === 'ar' ? `الوكيل يستأذنك: ${evt.title || ''}` : `The agent asks: ${evt.title || 'for your permission'}`);
     if (S.current !== chat || document.hidden) {
@@ -1612,7 +1612,9 @@ function approvalPlace(a) {
   return 'elsewhere';
 }
 
-async function answerApproval(chat, msg, approval, choice) {
+// `secret`: what the user typed in the agent's private box (askKind 'secret').
+// It only goes out with the answer: never kept in the chat.
+async function answerApproval(chat, msg, approval, choice, secret = '') {
   // A connector allowed always: it won't ask again on this device.
   const connector = choice === 'always' && approval.connectorId && (S.settings.connectors || []).find((c) => c.id === approval.connectorId);
   if (connector) {
@@ -1623,7 +1625,7 @@ async function answerApproval(chat, msg, approval, choice) {
   approval.state = 'sending';
   scheduleMessageRender(chat, msg);
   try {
-    const payload = { runId: approval.runId, choice, approvalId: approval.approvalId, ...(Number.isInteger(approval.generation) ? { generation: approval.generation } : {}) };
+    const payload = { runId: approval.runId, choice, approvalId: approval.approvalId, ...(Number.isInteger(approval.generation) ? { generation: approval.generation } : {}), ...(secret ? { secret } : {}) };
     // A phone's reply that runs on this computer (its copy here): the
     // question goes to the model here, not back through "On your computer".
     const provider = approval.provider && msg.model && msg.model.provider === 'computer' && replyHost(msg).here ? approval.provider : msg.model.provider;
@@ -1740,6 +1742,42 @@ function usageLine(msg) {
   return h('div', { class: 'agent-usage', title: `${u.input} in (${u.cached || 0} cached), ${u.output} out`, text: `💰 ${parts.join(' · ')}` });
 }
 
+// The agent asking for a password or other secret (ask_secret): a private box.
+// What is typed goes to the computer running the agent and is used there in
+// place of a placeholder; the model never sees it, and the chat never keeps it.
+const secretDrafts = new Map(); // run id -> typed so far (memory only, so a redraw keeps it)
+let secretFocus = null;
+function secretBox(chat, msg, a) {
+  if (approvalPlace(a) === 'elsewhere') {
+    return h('div', { class: 'approval' },
+      h('div', { class: 'approval-title', text: `🔑 ${a.title || 'The agent needs a secret'}` }),
+      h('div', { class: 'approval-elsewhere', text: `Waiting for your answer on ${a.origin.name}.` }));
+  }
+  const input = h('input', { type: 'password', class: 'secret-input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', dir: 'ltr', 'aria-label': a.title || 'Secret', disabled: a.state === 'sending',
+    value: secretDrafts.get(a.runId) || '',
+    oninput: () => secretDrafts.set(a.runId, input.value),
+    onfocus: () => { secretFocus = a.runId; },
+    onblur: () => { if (secretFocus === a.runId) secretFocus = null; } });
+  if (secretFocus === a.runId) requestAnimationFrame(() => { if (input.isConnected) input.focus(); });
+  const give = h('button', { type: 'submit', class: 'btn primary', text: 'Give to the agent', disabled: a.state === 'sending' });
+  const form = h('form', { class: 'approval secret-ask', onsubmit: (e) => {
+    e.preventDefault();
+    const value = input.value;
+    if (!value) { input.focus(); return; }
+    input.value = '';
+    secretDrafts.delete(a.runId);
+    answerApproval(chat, msg, a, 'once', value);
+  } },
+  h('div', { class: 'approval-title', text: `🔑 ${a.title || 'The agent needs a secret'}` }),
+  a.description ? h('div', { class: 'approval-why', text: a.description }) : null,
+  input,
+  h('div', { class: 'help', text: 'Stays on the computer running the agent. The model never sees it, and it isn\'t saved in the chat.' }),
+  h('div', { class: 'approval-buttons' },
+    give,
+    h('button', { type: 'button', class: 'btn', text: 'Don\'t give', disabled: a.state === 'sending', onclick: () => { secretDrafts.delete(a.runId); answerApproval(chat, msg, a, 'deny'); } })));
+  return form;
+}
+
 function agentSteps(msg) {
   const tools = msg.tools || [];
   const approvals = msg.approvals || [];
@@ -1761,20 +1799,32 @@ function agentSteps(msg) {
     h('span', { class: 'agent-label', dir: 'auto', translate: 'no', text: t.label }),
     h('span', { class: 'agent-state', text: stateOf(t) }));
   const used = tools.filter((t) => !t.steer).length;
-  const said = tools.length - used;
-  const summary = [used ? `Used ${used} tool${used === 1 ? '' : 's'}` : '', said ? `${said} message${said === 1 ? '' : 's'} from you` : ''].filter(Boolean).join(' · ');
+  const summary = `Used ${used} tool${used === 1 ? '' : 's'}`;
+  // Messages from the user always stay in view; tool steps fold away.
   if (tools.length) {
     if (msg.pending) {
       // While working, show the latest steps.
-      if (tools.length > 5) wrap.append(h('div', { class: 'agent-more', text: `${tools.length - 5} earlier steps` }));
-      wrap.append(...tools.slice(-5).map(toolLine));
+      const recent = new Set(tools.filter((t) => !t.steer).slice(-5));
+      const shown = tools.filter((t) => t.steer || recent.has(t));
+      if (tools.length > shown.length) wrap.append(h('div', { class: 'agent-more', text: `${tools.length - shown.length} earlier steps` }));
+      wrap.append(...shown.map(toolLine));
     } else {
-      wrap.append(h('details', { class: 'agent-done' },
+      if (used) wrap.append(h('details', { class: 'agent-done' },
         h('summary', { text: summary }),
-        ...tools.map(toolLine)));
+        ...tools.filter((t) => !t.steer).map(toolLine)));
+      wrap.append(...tools.filter((t) => t.steer).map(toolLine));
     }
   }
   for (const a of approvals) {
+    if (a.askKind === 'secret' && (a.state === 'pending' || a.state === 'sending')) {
+      wrap.append(secretBox(chat, msg, a));
+      continue;
+    }
+    if (a.askKind === 'secret') {
+      wrap.append(h('div', { class: `approval-done ${a.state === 'once' ? '' : 'denied'}` },
+        h('span', { class: 'approval-label', text: a.state === 'once' ? `🔑 ${a.title || 'Secret'}: given` : a.state === 'expired' ? '· Not answered in time' : `✗ ${a.title || 'Secret'}: not given` })));
+      continue;
+    }
     if (a.state === 'pending' || a.state === 'sending') {
       wrap.append(h('div', { class: 'approval' },
         h('div', { class: 'approval-title', text: a.title ? `${a.title}?` : 'Hermes is asking for permission' }),
@@ -3329,14 +3379,15 @@ async function runCompletion(chat, entry, resume = null) {
     if (!resume) scrollToReply(msg);
   }
   voiceReplyStarted(chat, msg);
-  await saveChatNow(chat);
-  acceptQueued(chat, entry);
-
   const requestId = uid();
   // `prefix`: the text so far of a reply being continued; what the model
   // writes now (its own thinking left out) goes after it.
   const request = { chat, msg, prefix, raw: '' };
+  // Before the first wait, so a message sent meanwhile joins this reply
+  // instead of starting a second one beside it.
   S.requests.set(requestId, request);
+  await saveChatNow(chat);
+  acceptQueued(chat, entry);
   const beat = setInterval(() => {
     if (!msg.pending || !S.requests.has(requestId)) {
       clearInterval(beat);
