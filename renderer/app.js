@@ -1773,7 +1773,7 @@ function secretBox(chat, msg, a) {
   const give = h('button', { type: 'submit', class: 'btn primary', text: 'Give to the agent', disabled: a.state === 'sending' });
   const form = h('form', { class: 'approval secret-ask', onsubmit: (e) => {
     e.preventDefault();
-    const value = input.value;
+    const value = I18n.latinDigits(input.value);   // Western digits only (see i18n.js), even if sent mid-composition
     if (!value) { input.focus(); return; }
     input.value = '';
     secretDrafts.delete(a.runId);

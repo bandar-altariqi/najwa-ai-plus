@@ -417,8 +417,9 @@ const srv = http.createServer((req, res) => {
     let sent = null;
     const approve = api.ai.approve;
     api.ai.approve = async (provider, model, payload) => { sent = payload; return true; };
-    input.value = "Tr0ub4dor&3 it's";
+    input.value = "Tr0ub4dor&3 it's١٢";
     input.dispatchEvent(new Event('input'));
+    const typed = input.value;
     box.requestSubmit();
     await new Promise((r) => setTimeout(r, 300));
     api.ai.approve = approve;
@@ -427,12 +428,12 @@ const srv = http.createServer((req, res) => {
     S.cache.delete(chat.id);
     S.current = before;
     renderChat();
-    return { ...shot, secret: sent && sent.secret, choice: sent && sent.choice, kept, state: msg.approvals[0].state, after };
+    return { ...shot, typed, secret: sent && sent.secret, choice: sent && sent.choice, kept, state: msg.approvals[0].state, after };
   }, lang);
   const secretAr = await secretAsk('ar');
   await page.screenshot({ path: path.join(SHOTS, 'secret-box-ar.png') });
   const secretEn = await secretAsk('en');
-  out(`agent: a password request shows a private box at the end of the reply; the value goes with the answer and isn't kept in the chat (${JSON.stringify({ secretEn, secretAr })})`, !!secretEn && secretEn.type === 'password' && secretEn.afterText && secretEn.secret === "Tr0ub4dor&3 it's" && secretEn.choice === 'once' && !secretEn.kept && secretEn.state === 'once' && /given/.test(secretEn.after) && !!secretAr && /إرسال إلى الوكيل/.test(secretAr.give));
+  out(`agent: a password request shows a private box at the end of the reply; the value goes with the answer and isn't kept in the chat (${JSON.stringify({ secretEn, secretAr })})`, !!secretEn && secretEn.type === 'password' && secretEn.afterText && secretEn.typed === "Tr0ub4dor&3 it's12" && secretEn.secret === "Tr0ub4dor&3 it's12" && secretEn.choice === 'once' && !secretEn.kept && secretEn.state === 'once' && /given/.test(secretEn.after) && !!secretAr && /إرسال إلى الوكيل/.test(secretAr.give));
   // "Allow all for this chat": a warning first; Cancel sends nothing, confirming sends "all".
   const allowAllUi = async (confirm, shot) => page.evaluate(async ({ confirm, shot }) => {
     const before = S.current;

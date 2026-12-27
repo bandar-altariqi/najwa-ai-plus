@@ -54,6 +54,7 @@ test('wired in: the screen, text boxes, sending, dictation and replies; no bare 
   const app = read('renderer/app.js');
   assert.match(app, /const piece = I18n\.latinDigits\(evt\.text\);/);
   assert.match(app, /const text = I18n\.latinDigits\(el\.input\.value\.trim\(\)\);/);
+  assert.match(app, /const value = I18n\.latinDigits\(input\.value\);/);   // the agent's password box
   assert.match(app, /el\.input\.value = I18n\.latinDigits\(V\.dictBase \+ evt\.partial\);/);
   // Every date or number the app formats says which (Western-digit) locale.
   for (const f of ['renderer/app.js', 'mobile/src/bridge.js']) {
