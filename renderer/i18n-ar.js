@@ -252,7 +252,7 @@
     '✓ Allowed everything for this chat': '✓ تم السماح بالكل في هذه المحادثة',
     'Allow everything in this chat?': 'السماح بكل شيء في هذه المحادثة؟',
     '⚠️ The agent will change files and run every command in this chat without asking, including risky ones: commands that run as administrator (sudo), change system settings, delete files, connect to other computers or publish.': '⚠️ سيغيّر الوكيل الملفات ويشغّل كل الأوامر في هذه المحادثة بدون سؤال، ومن ذلك الأوامر الخطرة: أوامر تعمل بصلاحية المسؤول (sudo)، أو تغيّر إعدادات النظام، أو تحذف ملفات، أو تتصل بأجهزة أخرى، أو تنشر شيئًا.',
-    'It lasts until Najwa AI Plus closes on the computer running the agent, or until the chat\'s mode is changed. Use it only for a task you trust.': 'يستمر هذا حتى يُغلق نجوى AI Plus على كمبيوتر الوكيل، أو حتى يتغيّر وضع المحادثة. استخدم هذا الخيار فقط لمهمة موثوقة.',
+    'It lasts 12 hours, then the agent asks again. It ends sooner if Najwa AI Plus closes on the computer running the agent, or the chat\'s mode is changed. Use it only for a task you trust.': 'يستمر هذا 12 ساعة، ثم يعود الوكيل إلى السؤال. وينتهي قبل ذلك إذا أُغلق نجوى AI Plus على كمبيوتر الوكيل، أو تغيّر وضع المحادثة. استخدم هذا الخيار فقط لمهمة موثوقة.',
     'Allow all': 'السماح بالكل',
     '✓ Always allowed': '✓ مسموح دائمًا',
     '✗ Denied': '✗ مرفوض',

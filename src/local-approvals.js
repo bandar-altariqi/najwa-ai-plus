@@ -63,29 +63,35 @@ function localApprovals() {
 }
 
 // "Allow all for this chat" on the agent's questions: every file change and
-// command in the chat goes ahead without asking, risky ones too, until the
-// app closes or the chat's mode is changed. Other questions (the budget,
-// adding a connector, a password) still ask.
+// command in the chat goes ahead without asking, risky ones too, for 12
+// hours, or until the app closes or the chat's mode is changed. Other
+// questions (the budget, adding a connector, a password) still ask.
 const COVERED = new Set(['edit', 'command']);
-function allowAll() {
-  const given = new Map(); // chat id -> the mode it was given in
+const ALLOW_ALL_MS = 12 * 60 * 60 * 1000;
+function allowAll({ now = Date.now, lastsMs = ALLOW_ALL_MS } = {}) {
+  const given = new Map(); // chat id -> { mode it was given in, until }
+  const live = (chatId, mode) => {
+    const g = given.get(chatId);
+    if (g && (g.until <= now() || (mode !== undefined && g.mode !== mode))) given.delete(chatId);
+    return given.has(chatId);
+  };
   return {
-    // approve() for one reply: answers 'all' by itself once allowed, and
+    // approve() for one reply: answers 'all' by itself while allowed, and
     // offers "Allow all for this chat" on the questions it covers.
     wrap(approve, chatId, mode) {
-      if (given.has(chatId) && given.get(chatId) !== mode) given.delete(chatId);
+      live(chatId, mode);
       return async (card) => {
         const covered = !!chatId && COVERED.has(card.kind);
-        if (covered && given.has(chatId)) return 'all';
+        if (covered && live(chatId)) return 'all';
         const choices = Array.isArray(card.choices) && card.choices.length ? card.choices : ['once', 'deny'];
         const choice = await approve(covered ? { ...card, choices: [...choices.filter((c) => c !== 'deny' && c !== 'all'), 'all', 'deny'] } : card);
-        if (choice === 'all' && covered) given.set(chatId, mode);
+        if (choice === 'all' && covered) given.set(chatId, { mode, until: now() + lastsMs });
         return choice;
       };
     },
-    has: (chatId) => given.has(chatId),
+    has: (chatId) => live(chatId),
     stop: (chatId) => given.delete(chatId)
   };
 }
 
-module.exports = { localApprovals, allowAll };
+module.exports = { localApprovals, allowAll, ALLOW_ALL_MS };

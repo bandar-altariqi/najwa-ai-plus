@@ -466,7 +466,7 @@ const srv = http.createServer((req, res) => {
   await page.evaluate(() => document.querySelectorAll('dialog.modal').forEach((d) => d.close()));
   const allCancel = await allowAllUi(false);
   const allYes = await allowAllUi(true);
-  out(`agent: "Allow all for this chat" warns first; Cancel sends nothing, confirming sends it (${JSON.stringify({ allCancel, allYes })})`, allShot.labels.includes('Allow all for this chat') && /sudo/.test(allShot.warning) && allCancel.sent === null && allCancel.state === 'pending' && allYes.sent === 'all' && allYes.state === 'all');
+  out(`agent: "Allow all for this chat" warns first; Cancel sends nothing, confirming sends it (${JSON.stringify({ allCancel, allYes })})`, allShot.labels.includes('Allow all for this chat') && /sudo/.test(allShot.warning) && /12 hours/.test(allShot.warning) && allCancel.sent === null && allCancel.state === 'pending' && allYes.sent === 'all' && allYes.state === 'all');
   if (errs.length) { failed++; console.log('page errors:', errs); }
   console.log(failed ? `${failed} failed` : `All passed. Screenshots in ${SHOTS}`);
   await browser.close(); srv.close();

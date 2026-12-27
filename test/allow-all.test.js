@@ -55,3 +55,21 @@ test('wired in: the agent\'s approvals go through it, "all" is an Allow to the t
   const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
   assert.match(app, /if \(c !== 'all' \|\| await allowAllWarning\(\)\) answerApproval\(chat, msg, a, c\);/);
 });
+
+test('it ends after 12 hours: the agent asks again', async () => {
+  const { ALLOW_ALL_MS } = require('../src/local-approvals');
+  assert.strictEqual(ALLOW_ALL_MS, 12 * 60 * 60 * 1000);
+  let t = 1000;
+  const gate = allowAll({ now: () => t });
+  const shown = [];
+  const ask = async (card) => { shown.push(card); return 'all'; };
+  const approve = gate.wrap(ask, 'c', 'ask');
+  await approve({ kind: 'command' });
+  t += ALLOW_ALL_MS - 1;
+  assert.strictEqual(await approve({ kind: 'command' }), 'all');
+  assert.strictEqual(shown.length, 1, 'still allowed just before 12 hours');
+  t += 1;
+  assert.ok(!gate.has('c'));
+  await approve({ kind: 'command' });
+  assert.strictEqual(shown.length, 2, 'asked again at 12 hours, even in the same reply');
+});

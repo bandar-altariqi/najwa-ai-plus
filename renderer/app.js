@@ -1828,7 +1828,7 @@ function allowAllWarning() {
       title: 'Allow everything in this chat?',
       body: h('div', {},
         h('p', { text: '⚠️ The agent will change files and run every command in this chat without asking, including risky ones: commands that run as administrator (sudo), change system settings, delete files, connect to other computers or publish.' }),
-        h('p', { text: 'It lasts until Najwa AI Plus closes on the computer running the agent, or until the chat\'s mode is changed. Use it only for a task you trust.' })),
+        h('p', { text: 'It lasts 12 hours, then the agent asks again. It ends sooner if Najwa AI Plus closes on the computer running the agent, or the chat\'s mode is changed. Use it only for a task you trust.' })),
       buttons: [
         { label: 'Cancel' },
         { label: 'Allow all', danger: true, onClick: () => { ok = true; } }
