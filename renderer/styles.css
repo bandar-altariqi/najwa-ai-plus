@@ -1199,6 +1199,7 @@ textarea.grow { field-sizing: content; min-height: 6em; max-height: 400px; }
 
 /* Hermes Agent: tool steps and approvals */
 .msg .agent { margin: 0 0 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.msg .agent.asks { margin: 10px 0 4px; }
 /* A long command or path stays on its line, cut short with "…": never wider
    than the reply (Safari can size a step by its whole one-line text). */
 .agent-step { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--text-dim); min-width: 0; max-width: 100%; overflow: hidden; }

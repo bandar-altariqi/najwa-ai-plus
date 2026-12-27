@@ -1209,14 +1209,18 @@ function fillContent(container, msg) {
   }
   // While a reply is being written, show it as the reply style setting says
   // (by default a sentence at a time). The finished reply is shown whole.
-  const shown = msg.pending ? SpeechText.shownWhileWriting(answer, S.settings.replyStyle) : answer;
+  // (Paused on a question: all of it, so the words leading up to it show, and no cursor.)
+  const writing = msg.pending && !(msg.approvals || []).some(waitingAsk);
+  const shown = writing ? SpeechText.shownWhileWriting(answer, S.settings.replyStyle) : answer;
   // A finished reply's MEDIA: pictures are shown (fetched from the computer)
   // instead of a note with their names.
   const media = !msg.pending && api.files && api.files.picture ? SpeechText.mediaPictures(shown) : [];
   const body = renderMarkdown(SpeechText.mediaNotes(shown, { pictures: !media.length }));
-  if (msg.pending) body.classList.add('typing');
+  if (writing) body.classList.add('typing');
   container.append(...body.childNodes.length ? [body] : []);
   if (media.length) container.append(h('div', { class: 'media-pictures' }, media.map(mediaPicture)));
+  const asks = askCards(msg);
+  if (asks) container.append(asks);
   if (msg.pending && !shown.trim() && (thinking == null || done) && !(msg.tools && msg.tools.length)) {
     container.append(h('span', { class: 'typing' }));
     if (msg.waiting && msg.model) {
@@ -1552,7 +1556,14 @@ function agentEvent(chat, msg, evt) {
     const origin = evt.origin && evt.origin.id ? { id: String(evt.origin.id), name: String(evt.origin.name || 'another device').slice(0, 60), computer: !!evt.origin.computer } : null;
     const askKind = ['edit', 'command', 'budget', 'install', 'secret'].includes(evt.askKind) ? evt.askKind : null;
     msg.approvals.push({ runId: evt.runId, approvalId: evt.approvalId || null, generation: Number.isInteger(evt.generation) ? evt.generation : null, connectorId: evt.connectorId ? String(evt.connectorId) : null, origin, title: evt.title ? String(evt.title).slice(0, 200) : null, command: String(evt.command || '').slice(0, askKind ? 12000 : 2000), description: String(evt.description || '').slice(0, askKind ? 1500 : 500), choices: Array.isArray(evt.choices) && evt.choices.length ? evt.choices : ['once', 'deny'], askKind, state: 'pending' });
-    if (askKind) agentSays(chat, I18n.lang() === 'ar' ? `الوكيل يستأذنك: ${evt.title || ''}` : `The agent asks: ${evt.title || 'for your permission'}`);
+    if (askKind) agentSays(chat, I18n.lang() === 'ar' ? `الوكيل يطلب الإذن: ${evt.title || ''}` : `The agent asks: ${evt.title || 'for your permission'}`);
+    // In the open chat, bring the new question into view (it's at the end of the reply).
+    if (S.current === chat && !document.hidden) {
+      setTimeout(() => {
+        const cards = el.messages.querySelectorAll(`.msg[data-id="${msg.id}"] .asks > *`);
+        if (cards.length) cards[cards.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 150);
+    }
     if (S.current !== chat || document.hidden) {
       toast(`${askKind ? 'The agent' : evt.title ? 'A connector' : 'Hermes'} is asking for permission. Open the chat to answer.`, 5000);
       // Najwa AI Plus on the phone: a notification too, so the question is
@@ -1778,11 +1789,43 @@ function secretBox(chat, msg, a) {
   return form;
 }
 
+const waitingAsk = (a) => a.state === 'pending' || a.state === 'sending';
+
+// The agent's (or a connector's, or Hermes') questions still waiting for an
+// answer: at the end of the reply, so they're in view, not above its text.
+function askCards(msg) {
+  const waiting = (msg.approvals || []).filter(waitingAsk);
+  if (!waiting.length) return null;
+  const chat = [...S.cache.values()].find((c) => c.messages.includes(msg)) || S.current;
+  const wrap = h('div', { class: 'agent asks' });
+  for (const a of waiting) {
+    if (a.askKind === 'secret') {
+      wrap.append(secretBox(chat, msg, a));
+      continue;
+    }
+    wrap.append(h('div', { class: 'approval' },
+        h('div', { class: 'approval-title', text: a.title ? `${a.title}?` : 'Hermes is asking for permission' }),
+        a.description ? h('div', { class: 'approval-why', text: a.description }) : null,
+        a.command ? approvalText(a) : null,
+        approvalPlace(a) === 'elsewhere' ? h('div', { class: 'approval-elsewhere', text: `Waiting for your answer on ${a.origin.name}.` }) : h('div', { class: 'approval-buttons' },
+          // A connector's "Always allow" is saved in this device's settings, so
+          // only offered on the device that asked.
+          ...(a.choices || ['once', 'deny']).filter((c) => APPROVAL_LABELS[c] && !(c === 'always' && a.connectorId && approvalPlace(a) !== 'here')).map((c) => h('button', {
+            class: `btn ${c === 'deny' ? 'danger' : c === 'once' ? 'primary' : ''}`,
+            text: approvalLabel(a, c),
+            disabled: a.state === 'sending',
+            onclick: () => answerApproval(chat, msg, a, c)
+          })))));
+  }
+  return wrap;
+}
+
 function agentSteps(msg) {
   const tools = msg.tools || [];
-  const approvals = msg.approvals || [];
+  // Questions still waiting for an answer are drawn at the end of the reply
+  // instead (askCards), where the reader is.
+  const approvals = (msg.approvals || []).filter((a) => !waitingAsk(a));
   if (!tools.length && !approvals.length && !msg.agentStatus && !(msg.todo && msg.todo.length) && !msg.usage && !msg.privacy) return null;
-  const chat = [...S.cache.values()].find((c) => c.messages.includes(msg)) || S.current;
   const wrap = h('div', { class: 'agent' });
   const usage = usageLine(msg);
   if (usage) wrap.append(usage);
@@ -1816,30 +1859,12 @@ function agentSteps(msg) {
     }
   }
   for (const a of approvals) {
-    if (a.askKind === 'secret' && (a.state === 'pending' || a.state === 'sending')) {
-      wrap.append(secretBox(chat, msg, a));
-      continue;
-    }
     if (a.askKind === 'secret') {
       wrap.append(h('div', { class: `approval-done ${a.state === 'once' ? '' : 'denied'}` },
         h('span', { class: 'approval-label', text: a.state === 'once' ? `🔑 ${a.title || 'Secret'}: given` : a.state === 'expired' ? '· Not answered in time' : `✗ ${a.title || 'Secret'}: not given` })));
       continue;
     }
-    if (a.state === 'pending' || a.state === 'sending') {
-      wrap.append(h('div', { class: 'approval' },
-        h('div', { class: 'approval-title', text: a.title ? `${a.title}?` : 'Hermes is asking for permission' }),
-        a.description ? h('div', { class: 'approval-why', text: a.description }) : null,
-        a.command ? approvalText(a) : null,
-        approvalPlace(a) === 'elsewhere' ? h('div', { class: 'approval-elsewhere', text: `Waiting for your answer on ${a.origin.name}.` }) : h('div', { class: 'approval-buttons' },
-          // A connector's "Always allow" is saved in this device's settings, so
-          // only offered on the device that asked.
-          ...(a.choices || ['once', 'deny']).filter((c) => APPROVAL_LABELS[c] && !(c === 'always' && a.connectorId && approvalPlace(a) !== 'here')).map((c) => h('button', {
-            class: `btn ${c === 'deny' ? 'danger' : c === 'once' ? 'primary' : ''}`,
-            text: approvalLabel(a, c),
-            disabled: a.state === 'sending',
-            onclick: () => answerApproval(chat, msg, a, c)
-          })))));
-    } else {
+    {
       wrap.append(h('div', { class: `approval-done ${a.state === 'deny' ? 'denied' : ''}` },
         h('span', { class: 'approval-label', text: `${a.state === 'deny' ? '✗' : a.state === 'expired' ? '·' : '✓'} ${APPROVAL_DONE[a.state] || a.state}` }),
         a.askKind === 'edit' && a.title ? h('code', { text: a.title }) : a.command ? h('code', { text: a.command.split('\n')[0].slice(0, 80) }) : null));

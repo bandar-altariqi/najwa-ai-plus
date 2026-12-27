@@ -410,7 +410,9 @@ const srv = http.createServer((req, res) => {
     const box = document.querySelector('.secret-ask');
     if (!box) return null;
     const input = box.querySelector('input');
-    const shot = { type: input.type, title: box.querySelector('.approval-title').textContent, give: box.querySelector('button[type=submit]').textContent };
+    const asks = box.closest('.asks');
+    const shot = { type: input.type, title: box.querySelector('.approval-title').textContent, give: box.querySelector('button[type=submit]').textContent,
+      afterText: !!asks && !!asks.previousElementSibling && asks.previousElementSibling.textContent.includes('I need the Wi-Fi password') };
     if (lang !== 'en') { return { ...shot, keep: true }; }
     let sent = null;
     const approve = api.ai.approve;
@@ -430,7 +432,7 @@ const srv = http.createServer((req, res) => {
   const secretAr = await secretAsk('ar');
   await page.screenshot({ path: path.join(SHOTS, 'secret-box-ar.png') });
   const secretEn = await secretAsk('en');
-  out(`agent: a password request shows a private box; the value goes with the answer and isn't kept in the chat (${JSON.stringify({ secretEn, secretAr })})`, !!secretEn && secretEn.type === 'password' && secretEn.secret === "Tr0ub4dor&3 it's" && secretEn.choice === 'once' && !secretEn.kept && secretEn.state === 'once' && /given/.test(secretEn.after) && !!secretAr && /إرسال إلى الوكيل/.test(secretAr.give));
+  out(`agent: a password request shows a private box at the end of the reply; the value goes with the answer and isn't kept in the chat (${JSON.stringify({ secretEn, secretAr })})`, !!secretEn && secretEn.type === 'password' && secretEn.afterText && secretEn.secret === "Tr0ub4dor&3 it's" && secretEn.choice === 'once' && !secretEn.kept && secretEn.state === 'once' && /given/.test(secretEn.after) && !!secretAr && /إرسال إلى الوكيل/.test(secretAr.give));
   if (errs.length) { failed++; console.log('page errors:', errs); }
   console.log(failed ? `${failed} failed` : `All passed. Screenshots in ${SHOTS}`);
   await browser.close(); srv.close();
