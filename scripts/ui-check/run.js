@@ -433,6 +433,40 @@ const srv = http.createServer((req, res) => {
   await page.screenshot({ path: path.join(SHOTS, 'secret-box-ar.png') });
   const secretEn = await secretAsk('en');
   out(`agent: a password request shows a private box at the end of the reply; the value goes with the answer and isn't kept in the chat (${JSON.stringify({ secretEn, secretAr })})`, !!secretEn && secretEn.type === 'password' && secretEn.afterText && secretEn.secret === "Tr0ub4dor&3 it's" && secretEn.choice === 'once' && !secretEn.kept && secretEn.state === 'once' && /given/.test(secretEn.after) && !!secretAr && /إرسال إلى الوكيل/.test(secretAr.give));
+  // "Allow all for this chat": a warning first; Cancel sends nothing, confirming sends "all".
+  const allowAllUi = async (confirm, shot) => page.evaluate(async ({ confirm, shot }) => {
+    const before = S.current;
+    const msg = { id: 'ui-all-m', role: 'assistant', content: 'Turning it off on the connection:', model: { provider: 'ollama', model: 'llama3.2' }, pending: true, tools: [],
+      approvals: [{ runId: 'local:ui-all', approvalId: null, title: 'Run a command', description: '⚠️ This command runs as administrator.', command: '$ sudo nmcli connection modify hp_najwa ipv6.method disabled', choices: ['once', 'all', 'deny'], askKind: 'command', state: 'pending' }] };
+    const chat = { id: 'ui-all', title: 'All', messages: [{ id: 'u1', role: 'user', content: 'Turn off IPv6' }, msg] };
+    S.cache.set(chat.id, chat);
+    S.current = chat;
+    renderChat();
+    await new Promise((r) => setTimeout(r, 200));
+    let sent = null;
+    const approve = api.ai.approve;
+    api.ai.approve = async (provider, model, payload) => { sent = payload; return true; };
+    const btn = [...document.querySelectorAll('.asks .approval-buttons button')].find((b) => /Allow all/.test(b.textContent));
+    const labels = [...document.querySelectorAll('.asks .approval-buttons button')].map((b) => b.textContent);
+    btn.click();
+    await new Promise((r) => setTimeout(r, 300));
+    const dialog = document.querySelector('dialog.modal');
+    const warning = dialog ? dialog.textContent : '';
+    if (shot) return { labels, warning, keep: true };
+    [...dialog.querySelectorAll('button')].find((b) => b.textContent === (confirm ? 'Allow all' : 'Cancel')).click();
+    await new Promise((r) => setTimeout(r, 300));
+    api.ai.approve = approve;
+    S.cache.delete(chat.id);
+    S.current = before;
+    renderChat();
+    return { labels, warning: warning.slice(0, 80), sent: sent && sent.choice, state: msg.approvals[0].state };
+  }, { confirm, shot });
+  const allShot = await allowAllUi(false, true);
+  await page.screenshot({ path: path.join(SHOTS, 'allow-all-warning.png') });
+  await page.evaluate(() => document.querySelectorAll('dialog.modal').forEach((d) => d.close()));
+  const allCancel = await allowAllUi(false);
+  const allYes = await allowAllUi(true);
+  out(`agent: "Allow all for this chat" warns first; Cancel sends nothing, confirming sends it (${JSON.stringify({ allCancel, allYes })})`, allShot.labels.includes('Allow all for this chat') && /sudo/.test(allShot.warning) && allCancel.sent === null && allCancel.state === 'pending' && allYes.sent === 'all' && allYes.state === 'all');
   if (errs.length) { failed++; console.log('page errors:', errs); }
   console.log(failed ? `${failed} failed` : `All passed. Screenshots in ${SHOTS}`);
   await browser.close(); srv.close();

@@ -165,7 +165,7 @@ function diff(text){const pre=el('pre');for(const l of String(text).split('\\n')
 function card(e){
   if(e.kind==='tool'&&e.status==='completed'){const d=el('div','ev step');d.append(el('span','t',sec(e.t)),el('span','',(e.emoji?e.emoji+' ':'')+(e.label||'')));return d}
   if(e.kind==='approval'){const d=el('div','ev ask');d.append(el('span','t',sec(e.t)),el('b','','❓ '+(e.title||'A question')));if(e.command)d.append(diff(e.command));if(e.description)d.append(el('div','meta',e.description));return d}
-  if(e.kind==='answer'){const d=el('div','ev ask');d.append(el('span','t',sec(e.t)),el('span','','↳ '+({once:'Allowed',session:'Allowed for the chat',always:'Always allowed',deny:'Refused'}[e.choice]||e.choice)));return d}
+  if(e.kind==='answer'){const d=el('div','ev ask');d.append(el('span','t',sec(e.t)),el('span','','↳ '+({once:'Allowed',session:'Allowed for the chat',always:'Always allowed',all:'Allowed all for the chat',deny:'Refused'}[e.choice]||e.choice)));return d}
   if(e.kind==='todo'){const d=el('div','ev todo');d.append(el('span','t',sec(e.t)),el('b','','📋 To-do'));for(const i of e.items||[])d.append(el('div','',(i.status==='done'?'✓ ':i.status==='in_progress'?'▸ ':'○ ')+i.text));return d}
   if(e.kind==='usage'){return null}
   if(e.kind==='text'){const t=e.text.replace(/<think>[\\s\\S]*?(<\\/think>|$)/g,'');if(!t.trim())return null;const d=el('div','ev text');d.dir='auto';d.append(el('span','t',sec(e.t)),document.createTextNode(t));return d}

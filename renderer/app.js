@@ -1536,8 +1536,8 @@ async function playRun(id) {
 
 // ---- Hermes Agent: live tool steps and approvals ------------------------------
 
-const APPROVAL_LABELS = { once: 'Allow once', session: 'Allow for this chat', always: 'Always allow', deny: 'Deny' };
-const APPROVAL_DONE = { once: 'Allowed once', session: 'Allowed for this chat', always: 'Always allowed', deny: 'Denied', expired: 'Not answered in time' };
+const APPROVAL_LABELS = { once: 'Allow once', session: 'Allow for this chat', always: 'Always allow', all: 'Allow all for this chat', deny: 'Deny' };
+const APPROVAL_DONE = { once: 'Allowed once', session: 'Allowed for this chat', always: 'Always allowed', all: 'Allowed everything for this chat', deny: 'Denied', expired: 'Not answered in time' };
 
 function agentEvent(chat, msg, evt) {
   if (evt.kind === 'steer') {
@@ -1814,10 +1814,28 @@ function askCards(msg) {
             class: `btn ${c === 'deny' ? 'danger' : c === 'once' ? 'primary' : ''}`,
             text: approvalLabel(a, c),
             disabled: a.state === 'sending',
-            onclick: () => answerApproval(chat, msg, a, c)
+            onclick: async () => { if (c !== 'all' || await allowAllWarning()) answerApproval(chat, msg, a, c); }
           })))));
   }
   return wrap;
+}
+
+// Before "Allow all for this chat": what it lets the agent do, to confirm.
+function allowAllWarning() {
+  return new Promise((resolve) => {
+    let ok = false;
+    openModal({
+      title: 'Allow everything in this chat?',
+      body: h('div', {},
+        h('p', { text: '⚠️ The agent will change files and run every command in this chat without asking, including risky ones: commands that run as administrator (sudo), change system settings, delete files, connect to other computers or publish.' }),
+        h('p', { text: 'It lasts until Najwa AI Plus closes on the computer running the agent, or until the chat\'s mode is changed. Use it only for a task you trust.' })),
+      buttons: [
+        { label: 'Cancel' },
+        { label: 'Allow all', danger: true, onClick: () => { ok = true; } }
+      ],
+      onClose: () => resolve(ok)
+    });
+  });
 }
 
 function agentSteps(msg) {

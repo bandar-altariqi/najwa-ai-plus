@@ -55,11 +55,37 @@ function localApprovals() {
     answer(payload) {
       const done = pending.get(payload.runId);
       if (!done) return false;
-      const choice = ['once', 'session', 'always'].includes(payload.choice) ? payload.choice : 'deny';
+      const choice = ['once', 'session', 'always', 'all'].includes(payload.choice) ? payload.choice : 'deny';
       done(done.secret ? (choice === 'deny' ? 'deny' : 'once') : choice, done.secret && typeof payload.secret === 'string' ? payload.secret.slice(0, 4096) : '');
       return true;
     }
   };
 }
 
-module.exports = { localApprovals };
+// "Allow all for this chat" on the agent's questions: every file change and
+// command in the chat goes ahead without asking, risky ones too, until the
+// app closes or the chat's mode is changed. Other questions (the budget,
+// adding a connector, a password) still ask.
+const COVERED = new Set(['edit', 'command']);
+function allowAll() {
+  const given = new Map(); // chat id -> the mode it was given in
+  return {
+    // approve() for one reply: answers 'all' by itself once allowed, and
+    // offers "Allow all for this chat" on the questions it covers.
+    wrap(approve, chatId, mode) {
+      if (given.has(chatId) && given.get(chatId) !== mode) given.delete(chatId);
+      return async (card) => {
+        const covered = !!chatId && COVERED.has(card.kind);
+        if (covered && given.has(chatId)) return 'all';
+        const choices = Array.isArray(card.choices) && card.choices.length ? card.choices : ['once', 'deny'];
+        const choice = await approve(covered ? { ...card, choices: [...choices.filter((c) => c !== 'deny' && c !== 'all'), 'all', 'deny'] } : card);
+        if (choice === 'all' && covered) given.set(chatId, mode);
+        return choice;
+      };
+    },
+    has: (chatId) => given.has(chatId),
+    stop: (chatId) => given.delete(chatId)
+  };
+}
+
+module.exports = { localApprovals, allowAll };

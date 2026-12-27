@@ -31,7 +31,7 @@ const { checkForUpdate } = require('./src/updates');
 const desktopUpdater = require('./src/desktop-updater');
 const { httpTransport } = require('./src/mcp-client');
 const { stdioTransport } = require('./src/mcp-stdio');
-const { localApprovals } = require('./src/local-approvals');
+const { localApprovals, allowAll } = require('./src/local-approvals');
 const { desktopBrowser } = require('./src/browser-desktop');
 const { browsingNote } = require('./src/browser-tools');
 const { agentTools } = require('./src/agent/tools');
@@ -385,6 +385,7 @@ const connectors = connectorHub({
   version: app.getVersion()
 });
 const approvals = localApprovals();
+const allowedAll = allowAll();
 
 // ---- The agent (Najwa AI Plus): a chat with a project folder ----------------
 // Checkpoints (undo) live in the data folder; background commands last while
@@ -486,22 +487,25 @@ async function agentToolset(providerId, cfg, settings, req, spec, onInfo, signal
     });
   }
   const lastUser = [...(req.messages || [])].reverse().find((m) => m.role === 'user');
+  const mode = spec.mode || a.defaultMode || 'ask';
   const set = agentTools({
     root,
     chatId: req.chatId,
-    mode: spec.mode || a.defaultMode || 'ask',
+    mode,
     options: { rules: a.rules || [], dryRun: a.dryRun || 'risky', prices: a.prices || '', budgetUsd: a.budgetUsd || 0, budgetTokens: a.budgetTokens || 0, providerPrice: cfg.price || null, skillDirs: [agentDir, __dirname], trustedHooks: a.trustedHooks || [], onTrustHooks: (hash) => trustHooks(hash).catch(() => {}), runHelper: helperFor(providerId, cfg, req.model || '', a, settings, onInfo), machines: a.machines || '', secrets },
     model: req.model || '',
     local: isLocalModel(providerId, cfg),
     firewall,
     approve: (() => {
-      const ask = approvals.asker(onInfo, signal, origin);
+      // "Allow all for this chat" answers by itself once given (see allowAll).
+      const ask = allowedAll.wrap(approvals.asker(onInfo, signal, origin), req.chatId ? String(req.chatId) : null, mode);
       // The answer goes in the run's replay too.
       return async (card) => {
         const choice = await ask(card);
         // (a private box's value stays out of the replay)
         onInfo({ kind: 'answer', title: card.title, choice: typeof choice === 'string' ? choice : choice.choice });
-        return choice;
+        // To the tools, "all" is an Allow.
+        return choice === 'all' ? 'once' : choice;
       };
     })(),
     chatAllowed: approvals.allowedFor(req.chatId ? `agent:${req.chatId}` : null),
