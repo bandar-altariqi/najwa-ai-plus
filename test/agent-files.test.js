@@ -37,6 +37,13 @@ test('not files: links, other kinds, climbing up, and the model\'s thinking', ()
   assert.ok(AgentFiles.filePaths(`/${'a'.repeat(100000)} x`).length === 0);
 });
 
+test('a shell pattern for several files is each of them; a wildcard names no file', () => {
+  assert.deepStrictEqual(AgentFiles.filePaths('Updated `~/.openclaw/workspace-{partnerships,sales,support}/SOUL.md` as asked.'),
+    ['~/.openclaw/workspace-partnerships/SOUL.md', '~/.openclaw/workspace-sales/SOUL.md', '~/.openclaw/workspace-support/SOUL.md']);
+  assert.deepStrictEqual(AgentFiles.filePaths('See /home/me/{a,b}/{x,y}.md'), ['/home/me/a/x.md', '/home/me/a/y.md', '/home/me/b/x.md', '/home/me/b/y.md']);
+  assert.deepStrictEqual(AgentFiles.filePaths('All of ~/notes/*.md and ~/notes/day?.txt and ~/x/{only}.md'), []);
+});
+
 test('a path inside a command in a code block is an instruction, not a file; one alone on its line counts', () => {
   assert.deepStrictEqual(AgentFiles.filePaths("Run:\n```bash\nprintf '%s' 'PASS' > ~/hp_psk.txt\nchmod 600 ~/hp_psk.txt\n```\nThen tell me."), []);
   assert.deepStrictEqual(AgentFiles.filePaths('Saved:\n```\n/home/me/report.pdf\n```'), ['/home/me/report.pdf']);

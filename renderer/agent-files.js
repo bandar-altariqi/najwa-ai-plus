@@ -67,12 +67,22 @@
     const s = String(text || '').replace(/^\s*<think>[\s\S]*?(<\/think>|$)/, '')
       .replace(/```[^\n]*\n([\s\S]*?)(```|$)/g, (all, body) => body.split('\n').filter((l) => /^\s*\S+\s*$/.test(l)).join('\n'));
     for (const m of s.matchAll(PATH)) {
-      const p = m[1];
-      if (!p.includes('/') || /\/\.\.?(\/|$)/.test(p) || p.startsWith('//')) continue;
-      if (!out.includes(p)) out.push(p);
-      if (out.length >= MAX_SHOWN) break;
+      // A shell pattern for several files ("~/ws-{sales,support}/SOUL.md") is
+      // each of them; one with a wildcard (*, ?) names no file of its own.
+      for (const p of expandBraces(m[1])) {
+        if (/[*?{}]/.test(p) || !p.includes('/') || /\/\.\.?(\/|$)/.test(p) || p.startsWith('//')) continue;
+        if (!out.includes(p)) out.push(p);
+        if (out.length >= MAX_SHOWN) return out;
+      }
     }
     return out;
+  }
+
+  // "a-{x,y}/b" -> ["a-x/b", "a-y/b"], nested ones too, at most MAX_SHOWN.
+  function expandBraces(p) {
+    const m = /^([^{}]*)\{([^{}]*,[^{}]*)\}(.*)$/.exec(p);
+    if (!m) return [p];
+    return m[2].split(',').filter(Boolean).slice(0, MAX_SHOWN).flatMap((x) => expandBraces(m[1] + x + m[3])).slice(0, MAX_SHOWN);
   }
 
   const api = { KINDS, MAX_BYTES, filePaths, extOf, nameOf, folderOf };
